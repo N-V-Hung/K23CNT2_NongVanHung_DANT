@@ -1,0 +1,247 @@
+* {
+    box-sizing: border-box;
+}
+
+.login-container {
+    display: flex;
+    min-height: 100vh;
+    font-family: Arial, sans-serif;
+    background: #f4f6f9;
+}
+
+.login-left {
+    width: 50%;
+    background: linear-gradient(135deg, #142b45, #244d70);
+    color: white;
+    padding: 55px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.login-brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.login-brand h1 {
+    font-size: 30px;
+}
+
+.login-content h2 {
+    font-size: 38px;
+    line-height: 1.4;
+}
+
+.login-content p {
+    font-size: 17px;
+    line-height: 1.8;
+    max-width: 470px;
+    color: #d4e0ec;
+}
+
+.login-footer {
+    color: #b9c9d8;
+    font-size: 13px;
+}
+
+.login-right {
+    width: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 30px;
+}
+
+.login-form {
+    width: 100%;
+    max-width: 420px;
+    background: white;
+    padding: 40px;
+    border-radius: 14px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.07);
+}
+
+.login-form h2 {
+    font-size: 30px;
+    color: #172b43;
+    margin-bottom: 10px;
+}
+
+.login-subtitle {
+    color: #7a8795;
+    margin-bottom: 35px;
+}
+
+.login-form label {
+    display: block;
+    margin: 20px 0 9px;
+    font-weight: 600;
+    color: #34465a;
+}
+
+.input-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border: 1px solid #dce2e8;
+    border-radius: 8px;
+    padding: 0 13px;
+    height: 48px;
+    color: #7b8998;
+}
+
+.input-group input {
+    flex: 1;
+    border: none;
+    outline: none;
+    font-size: 14px;
+    min-width: 0;
+}
+
+.password-toggle {
+    border: none;
+    background: none;
+    cursor: pointer;
+    color: #7b8998;
+}
+
+.login-button {
+    width: 100%;
+    height: 48px;
+    margin-top: 30px;
+    background: #24618c;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.login-button:hover {
+    background: #19496c;
+}
+
+@media (max-width: 768px) {
+    .login-left {
+        display: none;
+    }
+
+    .login-right {
+        width: 100%;
+    }
+}
+
+
+.forgot-password {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 14px;
+}
+
+.forgot-password button {
+    border: none;
+    background: none;
+    color: #24618c;
+    font-size: 14px;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.forgot-password button:hover {
+    text-decoration: underline;
+}
+
+.back-login {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: none;
+    background: none;
+    color: #24618c;
+    cursor: pointer;
+    font-size: 14px;
+    margin-bottom: 28px;
+    padding: 0;
+}
+
+.back-login:hover {
+    text-decoration: underline;
+}
+
+.forgot-message {
+    color: #24618c;
+    font-size: 13px;
+    line-height: 1.6;
+    margin-top: 15px;
+}
+
+/* ==============================
+   TÀI KHOẢN DÙNG THỬ
+============================== */
+
+.test-accounts {
+    width: 100%;
+    margin-top: 24px;
+}
+
+.test-accounts h3 {
+    font-size: 16px;
+    color: #1e293b;
+    margin-bottom: 6px;
+}
+
+.test-accounts p {
+    font-size: 13px;
+    color: #64748b;
+    margin-bottom: 14px;
+}
+
+.test-account-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.test-account-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #fff;
+    cursor: pointer;
+    text-align: left;
+    transition: 0.2s;
+}
+
+.test-account-item:hover {
+    border-color: #24618c;
+    background: #f1f7fb;
+    transform: translateY(-1px);
+}
+
+.test-account-role {
+    font-weight: 600;
+    color: #1e293b;
+    min-width: 70px;
+}
+
+.test-account-email {
+    flex: 1;
+    font-size: 12px;
+    color: #64748b;
+    overflow-wrap: anywhere;
+}
+
+.test-account-action {
+    font-size: 12px;
+    font-weight: 600;
+    color: #24618c;
+    white-space: nowrap;
+}
