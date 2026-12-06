@@ -1,79 +1,110 @@
-
 const {
     getUsers,
     getUserById,
     createUser,
     updateUser,
-    deleteUser
+    deleteUser,
+    getCustomers
 } = require("../controllers/userController");
 
-const {
-    authenticate,
-    authorize
-} = require("../middleware/authMiddleware");
+const { authenticate, authorize } = require("../middleware/authMiddleware");
 
 const userRoutes = async (req, res) => {
-    const method = req.method;
-    const pathname = new URL(
-        req.url,
-        "http://localhost"
-    ).pathname;
+    const { method } = req;
 
-    // Chỉ xử lý API thuộc /api/users
-    if (
-        pathname !== "/api/users" &&
-        !pathname.startsWith("/api/users/")
-    ) {
-        return false;
-    }
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const pathname = url.pathname;
 
-    // Kiểm tra đăng nhập
-    const user = await authenticate(req, res);
+    // ========================================
+    // GET /api/users/customers
+    // Lấy danh sách khách hàng cho chức năng thuê
+    // ========================================
+    if (method === "GET" && pathname === "/api/users/customers") {
+        if (!await authenticate(req, res)) return true;
 
-    if (!user) {
+        if (!authorize(req.user, ["Admin", "Manager"], res)) {
+            return true;
+        }
+
+        await getCustomers(req, res);
         return true;
     }
 
-    // Chỉ Admin được sử dụng UC02
-    const hasPermission = authorize(
-        user,
-        ["admin"],
-        res
-    );
-
-    if (!hasPermission) {
-        return true;
-    }
-
-    // GET: Danh sách tài khoản
+    // ========================================
+    // GET /api/users
+    // Admin xem toàn bộ danh sách tài khoản
+    // ========================================
     if (method === "GET" && pathname === "/api/users") {
+        if (!await authenticate(req, res)) return true;
+
+        if (!authorize(req.user, ["Admin"], res)) {
+            return true;
+        }
+
         await getUsers(req, res);
         return true;
     }
 
-    // POST: Thêm tài khoản
+    // ========================================
+    // POST /api/users
+    // Admin tạo tài khoản
+    // ========================================
     if (method === "POST" && pathname === "/api/users") {
+        if (!await authenticate(req, res)) return true;
+
+        if (!authorize(req.user, ["Admin"], res)) {
+            return true;
+        }
+
         await createUser(req, res);
         return true;
     }
 
-    // GET, PUT, DELETE: Chi tiết tài khoản
-    const detailMatch = pathname.match(
-        /^\/api\/users\/([^/]+)$/
-    );
+    // ========================================
+    // GET /api/users/:id
+    // ========================================
+    const getById = pathname.match(/^\/api\/users\/([^/]+)$/);
 
-    if (detailMatch && method === "GET") {
-        await getUserById(req, res, detailMatch[1]);
+    if (method === "GET" && getById) {
+        if (!await authenticate(req, res)) return true;
+
+        if (!authorize(req.user, ["Admin"], res)) {
+            return true;
+        }
+
+        await getUserById(req, res, getById[1]);
         return true;
     }
 
-    if (detailMatch && method === "PUT") {
-        await updateUser(req, res, detailMatch[1]);
+    // ========================================
+    // PUT /api/users/:id
+    // ========================================
+    const updateById = pathname.match(/^\/api\/users\/([^/]+)$/);
+
+    if (method === "PUT" && updateById) {
+        if (!await authenticate(req, res)) return true;
+
+        if (!authorize(req.user, ["Admin"], res)) {
+            return true;
+        }
+
+        await updateUser(req, res, updateById[1]);
         return true;
     }
 
-    if (detailMatch && method === "DELETE") {
-        await deleteUser(req, res, detailMatch[1]);
+    // ========================================
+    // DELETE /api/users/:id
+    // ========================================
+    const deleteById = pathname.match(/^\/api\/users\/([^/]+)$/);
+
+    if (method === "DELETE" && deleteById) {
+        if (!await authenticate(req, res)) return true;
+
+        if (!authorize(req.user, ["Admin"], res)) {
+            return true;
+        }
+
+        await deleteUser(req, res, deleteById[1]);
         return true;
     }
 

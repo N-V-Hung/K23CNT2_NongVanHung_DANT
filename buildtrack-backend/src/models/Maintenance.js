@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const maintenanceSchema = new mongoose.Schema(
@@ -6,51 +5,50 @@ const maintenanceSchema = new mongoose.Schema(
         deviceId: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "Device",
-            required: true
+            required: true,
         },
 
         maintenanceDate: {
             type: Date,
-            required: true
+            required: true,
         },
 
         maintenanceType: {
             type: String,
             required: true,
-            trim: true
         },
 
         content: {
             type: String,
             required: true,
-            trim: true
+        },
+
+
+        technician: {
+            type: String,
+            default: "",
         },
 
         cost: {
             type: Number,
             default: 0,
-            min: 0
+            min: 0,
         },
 
         status: {
             type: String,
-            required: true,
-            default: "pending"
+            enum: ["Pending", "InProgress", "Completed"],
+            default: "Pending",
         },
 
         note: {
             type: String,
             default: "",
-            trim: true
-        }
+        },
     },
     {
         timestamps: true,
-        collection: "maintenances"
     }
 );
 
-module.exports = mongoose.model(
-    "Maintenance",
-    maintenanceSchema
-);
+module.exports = mongoose.model("Maintenance", maintenanceSchema);

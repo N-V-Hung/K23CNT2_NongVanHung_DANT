@@ -7,35 +7,33 @@ const userSchema = new mongoose.Schema(
             required: true,
             unique: true,
             trim: true,
-            lowercase: true
+            lowercase: true,
         },
 
         password: {
             type: String,
             required: true,
-            select: false
         },
 
         fullName: {
             type: String,
             required: true,
-            trim: true
+            trim: true,
         },
 
         role: {
             type: String,
-            required: true,
-            default: "user"
+            enum: ["Admin", "Manager", "Customer"],
+            default: "Customer",
         },
 
         status: {
             type: Boolean,
-            default: true
-        }
+            default: true,
+        },
     },
     {
         timestamps: true,
-        collection: "users"
     }
 );
 

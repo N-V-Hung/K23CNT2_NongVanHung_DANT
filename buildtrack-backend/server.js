@@ -2,6 +2,9 @@
 require("dotenv").config();
 
 const http = require("http");
+const fs = require("fs");
+const path = require("path");
+
 const connectDB = require("./src/config/database");
 const models = require("./src/models");
 
@@ -10,25 +13,113 @@ const authRoutes = require("./src/routes/authRoutes");
 const userRoutes = require("./src/routes/userRoutes");
 const categoryRoutes = require("./src/routes/categoryRoutes");
 const deviceRoutes = require("./src/routes/deviceRoutes");
-const assignmentRoutes = require("./src/routes/assignmentRoutes");
+const rentalRoutes = require("./src/routes/rentalRoutes");
 const maintenanceRoutes = require("./src/routes/maintenanceRoutes");
 const statisticsRoutes = require("./src/routes/statisticsRoutes");
 
 const PORT = process.env.PORT || 5000;
 
+// Thư mục lưu ảnh
+const uploadDir = path.join(__dirname, "uploads");
 
+// Cấu hình CORS
+const allowedOrigins = [
+    "http://localhost:3000",
+    "http://localhost:5173"
+];
+
+// Hàm trả về JSON
+const sendJSON = (res, statusCode, data) => {
+    if (res.writableEnded) return;
+
+    res.writeHead(statusCode, {
+        "Content-Type": "application/json; charset=utf-8"
+    });
+
+    res.end(JSON.stringify(data));
+};
+
+// Hàm phục vụ file ảnh
+const serveImage = (req, res, url) => {
+    if (req.method !== "GET") return false;
+
+    if (!url.pathname.startsWith("/uploads/")) {
+        return false;
+    }
+
+    try {
+        const relativePath = decodeURIComponent(
+            url.pathname.replace(/^\/uploads\//, "")
+        );
+
+        const filePath = path.resolve(uploadDir, relativePath);
+
+        // Ngăn truy cập ra ngoài thư mục uploads
+        if (
+            filePath !== uploadDir &&
+            !filePath.startsWith(uploadDir + path.sep)
+        ) {
+            sendJSON(res, 403, {
+                success: false,
+                message: "Access denied"
+            });
+            return true;
+        }
+
+        if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+            sendJSON(res, 404, {
+                success: false,
+                message: "Image not found"
+            });
+            return true;
+        }
+
+        const ext = path.extname(filePath).toLowerCase();
+
+        const mimeTypes = {
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".png": "image/png",
+            ".gif": "image/gif",
+            ".webp": "image/webp",
+            ".svg": "image/svg+xml"
+        };
+
+        res.writeHead(200, {
+            "Content-Type": mimeTypes[ext] || "application/octet-stream",
+            "Cache-Control": "public, max-age=86400"
+        });
+
+        fs.createReadStream(filePath).pipe(res);
+
+        return true;
+
+    } catch (error) {
+        console.error("Image error:", error);
+
+        sendJSON(res, 400, {
+            success: false,
+            message: "Invalid image path"
+        });
+
+        return true;
+    }
+};
+
+// Tạo HTTP Server
 const server = http.createServer(async (req, res) => {
     console.log("REQUEST RECEIVED:", req.method, req.url);
 
-    // Cấu hình CORS cho ReactJS
-    res.setHeader(
-        "Access-Control-Allow-Origin",
-        "http://localhost:3000"
-    );
+    // CORS
+    const origin = req.headers.origin;
+
+    if (origin && allowedOrigins.includes(origin)) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+    }
 
     res.setHeader(
         "Access-Control-Allow-Methods",
-        "GET, POST, PUT, DELETE, OPTIONS"
+        "GET, POST, PUT, PATCH, DELETE, OPTIONS"
     );
 
     res.setHeader(
@@ -36,97 +127,76 @@ const server = http.createServer(async (req, res) => {
         "Content-Type, Authorization"
     );
 
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+
     res.setHeader(
         "Content-Type",
         "application/json; charset=utf-8"
     );
 
-    // Xử lý yêu cầu kiểm tra CORS
+    // CORS Preflight
     if (req.method === "OPTIONS") {
         res.writeHead(204);
         return res.end();
     }
 
     try {
+        const url = new URL(req.url, `http://${req.headers.host}`);
 
-        // 1. Kiểm tra Backend
+        // 1. Phục vụ ảnh
+        if (serveImage(req, res, url)) return;
+
+        // 2. Kiểm tra Backend
         if (
             req.method === "GET" &&
-            req.url === "/api/health"
+            url.pathname === "/api/health"
         ) {
-            res.writeHead(200);
-
-            return res.end(JSON.stringify({
+            return sendJSON(res, 200, {
                 success: true,
                 message: "BuildTrack Backend is running!",
                 database: "MongoDB"
-            }));
+            });
         }
 
-        // 2. Auth Routes
-        const authHandled = await authRoutes(req, res);
-        console.log("Auth handled:", authHandled);
+        // 3. Auth Routes
+        if (await authRoutes(req, res)) return;
 
-        if (authHandled !== false) return;
+        // 4. User Routes
+        if (await userRoutes(req, res)) return;
 
-        // 3. User Routes
-        const userHandled = await userRoutes(req, res);
-        console.log("User handled:", userHandled);
+        // 5. Category Routes
+        if (await categoryRoutes(req, res)) return;
 
-        if (userHandled !== false) return;
+        // 6. Device Routes
+        if (await deviceRoutes(req, res)) return;
 
-        // 4. Category Routes
-        const categoryHandled = await categoryRoutes(req, res);
-        console.log("Category handled:", categoryHandled);
+        // 7. Rental Routes
+        if (await rentalRoutes(req, res)) return;
 
-        if (categoryHandled !== false) return;
+        // 8. Maintenance Routes
+        if (await maintenanceRoutes(req, res)) return;
 
-        // 5. Device Routes
-        const deviceHandled = await deviceRoutes(req, res);
-        console.log("Device handled:", deviceHandled);
+        // 9. Statistics Routes
+        if (await statisticsRoutes(req, res)) return;
 
-        if (deviceHandled !== false) return;
-
-        // 6. Assignment Routes
-        console.log(">>> SERVER ĐANG GỌI ASSIGNMENT ROUTES <<<");
-
-        const assignmentHandled = await assignmentRoutes(req, res);
-        console.log("Assignment handled:", assignmentHandled);
-
-        if (assignmentHandled !== false) return;
-
-        // 7. Maintenance Routes
-        const maintenanceHandled = await maintenanceRoutes(req, res);
-
-        if (maintenanceHandled !== false) {
-            return;
-        }
-
-        // 8. Statistics Routes     
-        const statisticsHandled = await statisticsRoutes(req, res);
-
-        if (statisticsHandled !== false) {
-            return;
-        }
-
-        // . API không tồn tại
-        res.writeHead(404);
-
-        return res.end(JSON.stringify({
+        // API không tồn tại
+        return sendJSON(res, 404, {
             success: false,
             message: "API not found"
-        }));
+        });
 
     } catch (error) {
         console.error("Server error:", error);
 
         if (!res.headersSent) {
-            res.writeHead(500);
-
-            res.end(JSON.stringify({
+            return sendJSON(res, 500, {
                 success: false,
                 message: "Internal Server Error"
-            }));
+            });
+        }
+
+        if (!res.writableEnded) {
+            res.end();
         }
     }
 });
@@ -134,17 +204,22 @@ const server = http.createServer(async (req, res) => {
 // Khởi động Server
 const startServer = async () => {
     try {
+        // Kết nối MongoDB
         await connectDB();
 
+        // Kiểm tra Models
         console.log(
             "BuildTrack Models loaded:",
             Object.keys(models)
         );
 
+        // Khởi động HTTP Server
         server.listen(PORT, () => {
             console.log("--------------------------------");
             console.log("BuildTrack Backend is running!");
             console.log(`URL: http://localhost:${PORT}`);
+            console.log(`Health: http://localhost:${PORT}/api/health`);
+            console.log(`Images: http://localhost:${PORT}/uploads/`);
             console.log("--------------------------------");
         });
 

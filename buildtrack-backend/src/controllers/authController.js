@@ -1,9 +1,8 @@
-
 const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
-// Đọc dữ liệu JSON từ Request
+// ĐỌC DỮ LIỆU JSON TỪ REQUEST
 const getRequestBody = (req) => {
     return new Promise((resolve, reject) => {
         let body = "";
@@ -29,7 +28,7 @@ const getRequestBody = (req) => {
     });
 };
 
-// Hàm trả dữ liệu JSON
+// TRẢ DỮ LIỆU JSON
 const sendResponse = (res, statusCode, data) => {
     res.writeHead(statusCode, {
         "Content-Type": "application/json; charset=utf-8"
@@ -39,13 +38,77 @@ const sendResponse = (res, statusCode, data) => {
 };
 
 // ==============================
+// ĐĂNG KÝ
+// ==============================
+const register = async (req, res) => {
+    try {
+        const { email, password, fullName } = await getRequestBody(req);
+
+        // KIỂM TRA DỮ LIỆU
+        if (!email || !password || !fullName) {
+            return sendResponse(res, 400, {
+                success: false,
+                message: "Vui lòng nhập đầy đủ thông tin"
+            });
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        // KIỂM TRA EMAIL
+        const existingUser = await User.findOne({
+            email: normalizedEmail
+        });
+
+        if (existingUser) {
+            return sendResponse(res, 409, {
+                success: false,
+                message: "Email đã được đăng ký"
+            });
+        }
+
+        // MÃ HÓA MẬT KHẨU
+        const hashedPassword = await bcrypt.hash(password, 10);
+
+        // TẠO TÀI KHOẢN
+        const user = await User.create({
+            email: normalizedEmail,
+            password: hashedPassword,
+            fullName: fullName.trim(),
+            role: "Customer",
+            status: true
+        });
+
+        // TRẢ KẾT QUẢ
+        return sendResponse(res, 201, {
+            success: true,
+            message: "Đăng ký tài khoản thành công",
+            user: {
+                id: user._id,
+                email: user.email,
+                fullName: user.fullName,
+                role: user.role,
+                status: user.status
+            }
+        });
+
+    } catch (error) {
+        console.error("Register error:", error.message);
+
+        return sendResponse(res, 500, {
+            success: false,
+            message: "Lỗi máy chủ khi đăng ký"
+        });
+    }
+};
+
+// ==============================
 // ĐĂNG NHẬP
 // ==============================
 const login = async (req, res) => {
     try {
         const { email, password } = await getRequestBody(req);
 
-        // Kiểm tra dữ liệu đầu vào
+        // KIỂM TRA DỮ LIỆU
         if (!email || !password) {
             return sendResponse(res, 400, {
                 success: false,
@@ -53,7 +116,7 @@ const login = async (req, res) => {
             });
         }
 
-        // Tìm tài khoản
+        // TÌM TÀI KHOẢN
         const user = await User.findOne({
             email: email.trim().toLowerCase()
         }).select("+password");
@@ -65,7 +128,7 @@ const login = async (req, res) => {
             });
         }
 
-        // Kiểm tra trạng thái tài khoản
+        // KIỂM TRA TRẠNG THÁI
         if (!user.status) {
             return sendResponse(res, 403, {
                 success: false,
@@ -73,7 +136,7 @@ const login = async (req, res) => {
             });
         }
 
-        // Kiểm tra mật khẩu
+        // KIỂM TRA MẬT KHẨU
         const isPasswordValid = await bcrypt.compare(
             password,
             user.password
@@ -86,7 +149,7 @@ const login = async (req, res) => {
             });
         }
 
-        // Tạo JWT Token
+        // TẠO JWT TOKEN
         const token = jwt.sign(
             {
                 id: user._id.toString(),
@@ -98,7 +161,7 @@ const login = async (req, res) => {
             }
         );
 
-        // Trả kết quả đăng nhập
+        // TRẢ KẾT QUẢ ĐĂNG NHẬP
         return sendResponse(res, 200, {
             success: true,
             message: "Đăng nhập thành công",
@@ -133,6 +196,7 @@ const logout = (req, res) => {
 };
 
 module.exports = {
+    register,
     login,
     logout
 };

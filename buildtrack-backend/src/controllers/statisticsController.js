@@ -1,36 +1,67 @@
-
 const {
     Device,
     Category,
     Maintenance,
-    Assignment
+    Rental
 } = require("../models");
+
+// ==================================
+// TRẢ JSON
+// ==================================
+const sendJSON = (res, statusCode, data) => {
+    res.writeHead(statusCode, {
+        "Content-Type": "application/json; charset=utf-8"
+    });
+
+    res.end(JSON.stringify(data));
+};
 
 // ==================================
 // UC08 - THỐNG KÊ VÀ TỔNG QUAN
 // ==================================
 const getStatistics = async (req, res) => {
     try {
-        // 1. Thống kê tổng số lượng
-        const totalDevices = await Device.countDocuments();
+        // ==============================
+        // 1. THỐNG KÊ TỔNG QUAN
+        // ==============================
+
+        const totalDeviceRecords = await Device.countDocuments();
         const totalCategories = await Category.countDocuments();
         const totalMaintenances = await Maintenance.countDocuments();
-        const totalAssignments = await Assignment.countDocuments();
+        const totalRentals = await Rental.countDocuments();
 
-        // 2. Thống kê thiết bị theo trạng thái
+        // Tổng số lượng thiết bị thực tế theo quantity
+        const deviceQuantityResult = await Device.aggregate([
+            {
+                $group: {
+                    _id: null,
+                    totalQuantity: { $sum: "$quantity" }
+                }
+            }
+        ]);
+
+        const totalDeviceQuantity =
+            deviceQuantityResult[0]?.totalQuantity || 0;
+
+        // ==============================
+        // 2. THỐNG KÊ THIẾT BỊ THEO TRẠNG THÁI
+        // ==============================
         const devicesByStatus = await Device.aggregate([
             {
                 $group: {
                     _id: "$status",
-                    total: { $sum: 1 }
+                    totalRecords: { $sum: 1 },
+                    totalQuantity: { $sum: "$quantity" }
                 }
             },
             {
-                $sort: { total: -1 }
+                $sort: { totalQuantity: -1 }
             }
         ]);
 
-        // 3. Thống kê thiết bị theo danh mục
+        // ==============================
+        // 3. THỐNG KÊ THIẾT BỊ THEO DANH MỤC
+        // ==============================
         const devicesByCategory = await Device.aggregate([
             {
                 $lookup: {
@@ -51,10 +82,30 @@ const getStatistics = async (req, res) => {
                     _id: "$categoryId",
                     categoryName: {
                         $first: {
-                            $ifNull: ["$category.name", "Chưa phân loại"]
+                            $ifNull: [
+                                "$category.name",
+                                "Chưa phân loại"
+                            ]
                         }
                     },
-                    total: { $sum: 1 }
+                    totalRecords: { $sum: 1 },
+                    totalQuantity: { $sum: "$quantity" }
+                }
+            },
+            {
+                $sort: { totalQuantity: -1 }
+            }
+        ]);
+
+        // ==============================
+        // 4. THỐNG KÊ ĐƠN THUÊ THEO TRẠNG THÁI
+        // ==============================
+        const rentalsByStatus = await Rental.aggregate([
+            {
+                $group: {
+                    _id: "$status",
+                    total: { $sum: 1 },
+                    totalValue: { $sum: "$totalPrice" }
                 }
             },
             {
@@ -62,12 +113,15 @@ const getStatistics = async (req, res) => {
             }
         ]);
 
-        // 4. Thống kê bảo trì theo trạng thái
+        // ==============================
+        // 5. THỐNG KÊ BẢO TRÌ THEO TRẠNG THÁI
+        // ==============================
         const maintenancesByStatus = await Maintenance.aggregate([
             {
                 $group: {
                     _id: "$status",
-                    total: { $sum: 1 }
+                    total: { $sum: 1 },
+                    totalCost: { $sum: "$cost" }
                 }
             },
             {
@@ -75,8 +129,10 @@ const getStatistics = async (req, res) => {
             }
         ]);
 
-        // 5. Tổng chi phí bảo trì
-        const maintenanceCost = await Maintenance.aggregate([
+        // ==============================
+        // 6. TỔNG CHI PHÍ BẢO TRÌ
+        // ==============================
+        const maintenanceCostResult = await Maintenance.aggregate([
             {
                 $group: {
                     _id: null,
@@ -85,50 +141,89 @@ const getStatistics = async (req, res) => {
             }
         ]);
 
-        // 6. Thống kê phân công theo trạng thái
-        const assignmentsByStatus = await Assignment.aggregate([
+        const totalMaintenanceCost =
+            maintenanceCostResult[0]?.totalCost || 0;
+
+        // ==============================
+        // 7. THỐNG KÊ ĐƠN THUÊ THEO THÁNG
+        // ==============================
+        const rentalsByMonth = await Rental.aggregate([
             {
                 $group: {
-                    _id: "$status",
-                    total: { $sum: 1 }
+                    _id: {
+                        year: { $year: "$createdAt" },
+                        month: { $month: "$createdAt" }
+                    },
+                    totalRentals: { $sum: 1 },
+                    totalValue: { $sum: "$totalPrice" }
                 }
             },
             {
-                $sort: { total: -1 }
+                $sort: {
+                    "_id.year": 1,
+                    "_id.month": 1
+                }
             }
         ]);
 
-        // 7. Trả kết quả
-        return res.writeHead(200, {
-            "Content-Type": "application/json; charset=utf-8"
-        }), res.end(JSON.stringify({
+        // ==============================
+        // 8. TỔNG GIÁ TRỊ ĐƠN THUÊ
+        // ==============================
+        const rentalValueResult = await Rental.aggregate([
+            {
+                $match: {
+                    status: {
+                        $in: ["Rented", "Returned"]
+                    }
+                }
+            },
+            {
+                $group: {
+                    _id: null,
+                    totalValue: { $sum: "$totalPrice" }
+                }
+            }
+        ]);
+
+        const totalRentalValue =
+            rentalValueResult[0]?.totalValue || 0;
+
+        // ==============================
+        // 9. TRẢ KẾT QUẢ
+        // ==============================
+        return sendJSON(res, 200, {
             success: true,
             message: "Lấy thống kê tổng quan thành công",
             data: {
                 overview: {
-                    totalDevices,
+                    totalDeviceRecords,
+                    totalDeviceQuantity,
                     totalCategories,
                     totalMaintenances,
-                    totalAssignments,
-                    totalMaintenanceCost:
-                        maintenanceCost[0]?.totalCost || 0
+                    totalRentals,
+                    totalMaintenanceCost,
+                    totalRentalValue
                 },
+
                 devicesByStatus,
+
                 devicesByCategory,
+
+                rentalsByStatus,
+
                 maintenancesByStatus,
-                assignmentsByStatus
+
+                rentalsByMonth
             }
-        }));
+        });
 
     } catch (error) {
         console.error("Get statistics error:", error);
 
-        return res.writeHead(500, {
-            "Content-Type": "application/json; charset=utf-8"
-        }), res.end(JSON.stringify({
+        return sendJSON(res, 500, {
             success: false,
             message: "Không thể lấy dữ liệu thống kê"
-        }));
+        });
     }
 };
 

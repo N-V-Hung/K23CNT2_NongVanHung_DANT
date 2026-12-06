@@ -1,13 +1,15 @@
-
 const Category = require("../models/Category");
+const Device = require("../models/Device");
 const mongoose = require("mongoose");
 
-// Hàm đọc JSON từ Request
+// ==============================
+// ĐỌC JSON TỪ REQUEST
+// ==============================
 const getBody = (req) => {
     return new Promise((resolve, reject) => {
         let body = "";
 
-        req.on("data", chunk => {
+        req.on("data", (chunk) => {
             body += chunk;
 
             if (body.length > 1024 * 1024) {
@@ -28,7 +30,9 @@ const getBody = (req) => {
     });
 };
 
-// Hàm trả kết quả JSON
+// ==============================
+// TRẢ KẾT QUẢ JSON
+// ==============================
 const response = (res, status, data) => {
     res.writeHead(status, {
         "Content-Type": "application/json; charset=utf-8"
@@ -37,7 +41,9 @@ const response = (res, status, data) => {
     res.end(JSON.stringify(data));
 };
 
+// ==============================
 // 1. LẤY DANH SÁCH DANH MỤC
+// ==============================
 const getCategories = async (req, res) => {
     try {
         const categories = await Category.find()
@@ -59,7 +65,9 @@ const getCategories = async (req, res) => {
     }
 };
 
+// ==============================
 // 2. XEM CHI TIẾT DANH MỤC
+// ==============================
 const getCategoryById = async (req, res, id) => {
     try {
         if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -93,11 +101,12 @@ const getCategoryById = async (req, res, id) => {
     }
 };
 
+// ==============================
 // 3. THÊM DANH MỤC
+// ==============================
 const createCategory = async (req, res) => {
     try {
-        const { name, description, icon, slug } =
-            await getBody(req);
+        const { name, description, icon, slug } = await getBody(req);
 
         if (
             typeof name !== "string" ||
@@ -111,8 +120,10 @@ const createCategory = async (req, res) => {
             });
         }
 
+        const normalizedName = name.trim();
         const normalizedSlug = slug.trim().toLowerCase();
 
+        // KIỂM TRA SLUG
         if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(normalizedSlug)) {
             return response(res, 400, {
                 success: false,
@@ -120,9 +131,10 @@ const createCategory = async (req, res) => {
             });
         }
 
+        // KIỂM TRA TRÙNG TÊN HOẶC SLUG
         const existingCategory = await Category.findOne({
             $or: [
-                { name: name.trim() },
+                { name: normalizedName },
                 { slug: normalizedSlug }
             ]
         });
@@ -134,8 +146,9 @@ const createCategory = async (req, res) => {
             });
         }
 
+        // TẠO DANH MỤC
         const category = await Category.create({
-            name: name.trim(),
+            name: normalizedName,
             description: description || "",
             icon: icon || "",
             slug: normalizedSlug,
@@ -154,7 +167,7 @@ const createCategory = async (req, res) => {
         if (error.code === 11000) {
             return response(res, 409, {
                 success: false,
-                message: "Slug danh mục đã tồn tại"
+                message: "Tên hoặc slug danh mục đã tồn tại"
             });
         }
 
@@ -165,7 +178,9 @@ const createCategory = async (req, res) => {
     }
 };
 
+// ==============================
 // 4. CẬP NHẬT DANH MỤC
+// ==============================
 const updateCategory = async (req, res, id) => {
     try {
         if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -185,8 +200,16 @@ const updateCategory = async (req, res, id) => {
         }
 
         const body = await getBody(req);
-        const { name, description, icon, slug, isActive } = body;
 
+        const {
+            name,
+            description,
+            icon,
+            slug,
+            isActive
+        } = body;
+
+        // CẬP NHẬT TÊN
         if (name !== undefined) {
             if (typeof name !== "string" || !name.trim()) {
                 return response(res, 400, {
@@ -198,18 +221,38 @@ const updateCategory = async (req, res, id) => {
             category.name = name.trim();
         }
 
+        // CẬP NHẬT MÔ TẢ
         if (description !== undefined) {
+            if (typeof description !== "string") {
+                return response(res, 400, {
+                    success: false,
+                    message: "Mô tả không hợp lệ"
+                });
+            }
+
             category.description = description;
         }
 
+        // CẬP NHẬT ICON
         if (icon !== undefined) {
+            if (typeof icon !== "string") {
+                return response(res, 400, {
+                    success: false,
+                    message: "Icon không hợp lệ"
+                });
+            }
+
             category.icon = icon;
         }
 
+        // CẬP NHẬT SLUG
         if (slug !== undefined) {
             if (
                 typeof slug !== "string" ||
-                !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.trim().toLowerCase())
+                !slug.trim() ||
+                !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(
+                    slug.trim().toLowerCase()
+                )
             ) {
                 return response(res, 400, {
                     success: false,
@@ -220,6 +263,7 @@ const updateCategory = async (req, res, id) => {
             category.slug = slug.trim().toLowerCase();
         }
 
+        // CẬP NHẬT TRẠNG THÁI
         if (isActive !== undefined) {
             if (typeof isActive !== "boolean") {
                 return response(res, 400, {
@@ -229,6 +273,32 @@ const updateCategory = async (req, res, id) => {
             }
 
             category.isActive = isActive;
+        }
+
+        // KIỂM TRA TRÙNG TÊN
+        const existingName = await Category.findOne({
+            name: category.name,
+            _id: { $ne: id }
+        });
+
+        if (existingName) {
+            return response(res, 409, {
+                success: false,
+                message: "Tên danh mục đã tồn tại"
+            });
+        }
+
+        // KIỂM TRA TRÙNG SLUG
+        const existingSlug = await Category.findOne({
+            slug: category.slug,
+            _id: { $ne: id }
+        });
+
+        if (existingSlug) {
+            return response(res, 409, {
+                success: false,
+                message: "Slug danh mục đã tồn tại"
+            });
         }
 
         await category.save();
@@ -245,7 +315,7 @@ const updateCategory = async (req, res, id) => {
         if (error.code === 11000) {
             return response(res, 409, {
                 success: false,
-                message: "Slug danh mục đã tồn tại"
+                message: "Tên hoặc slug danh mục đã tồn tại"
             });
         }
 
@@ -256,7 +326,9 @@ const updateCategory = async (req, res, id) => {
     }
 };
 
+// ==============================
 // 5. XÓA DANH MỤC
+// ==============================
 const deleteCategory = async (req, res, id) => {
     try {
         if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -272,6 +344,18 @@ const deleteCategory = async (req, res, id) => {
             return response(res, 404, {
                 success: false,
                 message: "Không tìm thấy danh mục"
+            });
+        }
+
+        // KIỂM TRA THIẾT BỊ ĐANG SỬ DỤNG DANH MỤC
+        const existingDevice = await Device.findOne({
+            categoryId: id
+        });
+
+        if (existingDevice) {
+            return response(res, 409, {
+                success: false,
+                message: "Danh mục đang được sử dụng bởi thiết bị, không thể xóa"
             });
         }
 

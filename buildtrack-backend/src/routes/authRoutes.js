@@ -1,28 +1,44 @@
-
 const {
+    register,
     login,
     logout
 } = require("../controllers/authController");
 
-const authRoutes = async (req, res) => {
-    const pathname = new URL(
-        req.url,
-        "http://localhost"
-    ).pathname;
+module.exports = async (req, res) => {
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const pathname = url.pathname;
 
-    // Đăng nhập: KHÔNG yêu cầu JWT
+    // Chỉ xử lý API Auth
+    if (!pathname.startsWith("/api/auth/")) {
+        return false;
+    }
+
+    // POST /api/auth/register
+    if (req.method === "POST" && pathname === "/api/auth/register") {
+        await register(req, res);
+        return true;
+    }
+
+    // POST /api/auth/login
     if (req.method === "POST" && pathname === "/api/auth/login") {
         await login(req, res);
         return true;
     }
 
-    // Đăng xuất
+    // POST /api/auth/logout
     if (req.method === "POST" && pathname === "/api/auth/logout") {
-        logout(req, res);
+        await logout(req, res);
         return true;
     }
 
-    return false;
-};
+    res.writeHead(404, {
+        "Content-Type": "application/json; charset=utf-8"
+    });
 
-module.exports = authRoutes;
+    res.end(JSON.stringify({
+        success: false,
+        message: "Auth API not found"
+    }));
+
+    return true;
+};

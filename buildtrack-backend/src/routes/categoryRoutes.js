@@ -1,4 +1,3 @@
-
 const {
     getCategories,
     getCategoryById,
@@ -7,71 +6,57 @@ const {
     deleteCategory
 } = require("../controllers/categoryController");
 
-const {
-    authenticate,
-    authorize
-} = require("../middleware/authMiddleware");
+const { authenticate, authorize } = require("../middleware/authMiddleware");
 
 const categoryRoutes = async (req, res) => {
-    const method = req.method;
+    const { method } = req;
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const pathname = url.pathname;
 
-    const pathname = new URL(
-        req.url,
-        "http://localhost"
-    ).pathname;
-
-    const detailMatch = pathname.match(
-        /^\/api\/categories\/([^/]+)$/
-    );
-
-    const isCategoryRoute =
-        pathname === "/api/categories" ||
-        detailMatch !== null;
-
-    if (!isCategoryRoute) {
-        return false;
-    }
-
-    // Xác thực đăng nhập
-    const user = await authenticate(req, res);
-
-    if (!user) {
-        return true;
-    }
-
-    // UC03: Chỉ Admin được quản lý danh mục
-    if (!authorize(user, ["admin"], res)) {
-        return true;
-    }
-
-    // GET: Danh sách danh mục
+    // GET /api/categories
     if (method === "GET" && pathname === "/api/categories") {
-        await getCategories(req, res);
-        return true;
+        if (!await authenticate(req, res)) return true;
+        if (!authorize(req.user, ["Admin", "Manager"], res)) return true;
+
+        return await getCategories(req, res);
     }
 
-    // POST: Thêm danh mục
+    // POST /api/categories
     if (method === "POST" && pathname === "/api/categories") {
-        await createCategory(req, res);
-        return true;
+        if (!await authenticate(req, res)) return true;
+        if (!authorize(req.user, ["Admin"], res)) return true;
+
+        return await createCategory(req, res);
     }
 
-    // GET: Chi tiết danh mục
-    if (detailMatch && method === "GET") {
-        await getCategoryById(req, res, detailMatch[1]);
-        return true;
+    // GET /api/categories/:id
+    const getById = pathname.match(/^\/api\/categories\/([^/]+)$/);
+
+    if (method === "GET" && getById) {
+        if (!await authenticate(req, res)) return true;
+        if (!authorize(req.user, ["Admin", "Manager"], res)) return true;
+
+        return await getCategoryById(req, res, getById[1]);
     }
 
-    // PUT: Cập nhật danh mục
-    if (detailMatch && method === "PUT") {
-        await updateCategory(req, res, detailMatch[1]);
-        return true;
+    // PUT /api/categories/:id
+    const updateById = pathname.match(/^\/api\/categories\/([^/]+)$/);
+
+    if (method === "PUT" && updateById) {
+        if (!await authenticate(req, res)) return true;
+        if (!authorize(req.user, ["Admin"], res)) return true;
+
+        return await updateCategory(req, res, updateById[1]);
     }
 
-    // DELETE: Xóa danh mục
-    if (detailMatch && method === "DELETE") {
-        await deleteCategory(req, res, detailMatch[1]);
-        return true;
+    // DELETE /api/categories/:id
+    const deleteById = pathname.match(/^\/api\/categories\/([^/]+)$/);
+
+    if (method === "DELETE" && deleteById) {
+        if (!await authenticate(req, res)) return true;
+        if (!authorize(req.user, ["Admin"], res)) return true;
+
+        return await deleteCategory(req, res, deleteById[1]);
     }
 
     return false;

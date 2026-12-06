@@ -6,35 +6,51 @@ const deviceSchema = new mongoose.Schema(
             type: String,
             required: true,
             unique: true,
-            trim: true
+            trim: true,
         },
 
         name: {
             type: String,
             required: true,
-            trim: true
+            trim: true,
         },
 
         categoryId: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "Category",
-            required: true
+            required: true,
         },
 
         description: {
             type: String,
-            default: ""
+            default: "",
+        },
+
+        price: {
+            type: Number,
+            required: true,
+            min: 0,
+        },
+
+        quantity: {
+            type: Number,
+            required: true,
+            min: 0,
+            default: 0,
         },
 
         status: {
             type: String,
-            required: true,
-            default: "available"
+            enum: ["Available", "Rented", "Maintenance", "Inactive"],
+            default: "Available",
+        },
+        image: {
+            type: String,
+            default: ""
         }
     },
     {
         timestamps: true,
-        collection: "devices"
     }
 );
 
