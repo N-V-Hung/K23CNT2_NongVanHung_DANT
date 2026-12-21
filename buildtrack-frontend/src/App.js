@@ -19,6 +19,7 @@ import Rentals from "./pages/Rentals";
 import Maintenance from "./pages/Maintenance";
 import Cart from "./pages/customer/Cart";
 import Orders from "./pages/customer/Orders.js";
+import CustomerProfile from "./pages/customer/CustomerProfile";
 
 // CUSTOMER
 import CustomerDashboard from "./pages/customer/CustomerDashboard";
@@ -252,6 +253,10 @@ function App() {
               <Orders />
             </ProtectedRoute>
           }
+        />
+        <Route
+          path="/customer/profile"
+          element={<CustomerProfile />}
         />
       </Routes>
     </BrowserRouter>

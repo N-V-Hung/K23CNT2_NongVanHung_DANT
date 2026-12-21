@@ -1,31 +1,15 @@
-
 const mongoose = require("mongoose");
 
-const rentalSchema = new mongoose.Schema(
+// Chi tiết từng thiết bị trong đơn thuê
+const rentalItemSchema = new mongoose.Schema(
     {
-        // Người thuê thiết bị
-        userId: {
-            type: mongoose.Schema.Types.ObjectId,
-            ref: "User",
-            required: true,
-        },
-
-        // Thiết bị được thuê
         deviceId: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "Device",
             required: true,
         },
 
-        // Số lượng thiết bị thuê
         quantity: {
-            type: Number,
-            required: true,
-            min: 1,
-        },
-
-        // Thời gian thuê (ngày)
-        rentalDuration: {
             type: Number,
             required: true,
             min: 1,
@@ -38,20 +22,78 @@ const rentalSchema = new mongoose.Schema(
             min: 0,
         },
 
-        // Tổng tiền thuê
+        // Thành tiền của thiết bị
         totalPrice: {
             type: Number,
             required: true,
             min: 0,
         },
 
-        // Ngày bàn giao thiết bị
+        // Tình trạng thiết bị trước khi bàn giao
+        conditionBeforeRental: {
+            type: String,
+            default: "",
+            trim: true,
+        },
+
+        // Tình trạng thiết bị sau khi trả
+        conditionAfterReturn: {
+            type: String,
+            default: "",
+            trim: true,
+        },
+    },
+    { _id: true }
+);
+
+const rentalSchema = new mongoose.Schema(
+    {
+        // Người thuê thiết bị
+        userId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            required: true,
+        },
+
+        // Danh sách thiết bị trong cùng một đơn thuê
+        items: {
+            type: [rentalItemSchema],
+            required: true,
+            validate: {
+                validator: function (items) {
+                    return items && items.length > 0;
+                },
+                message: "Đơn thuê phải có ít nhất một thiết bị",
+            },
+        },
+
+        // Thời gian thuê chung (ngày)
+        rentalDuration: {
+            type: Number,
+            required: true,
+            min: 1,
+        },
+
+        // Tổng tiền của toàn bộ đơn thuê
+        totalPrice: {
+            type: Number,
+            required: true,
+            min: 0,
+        },
+
+        // Ngày bàn giao
         handoverDate: {
             type: Date,
             default: null,
         },
 
-        // Ngày trả thiết bị thực tế
+        // Ngày hẹn trả dự kiến
+        expectedReturnDate: {
+            type: Date,
+            default: null,
+        },
+
+        // Ngày hoàn trả thực tế
         actualReturnDate: {
             type: Date,
             default: null,
@@ -78,7 +120,67 @@ const rentalSchema = new mongoose.Schema(
             default: "None",
         },
 
-        // Trạng thái phiếu thuê
+        // Lý do từ chối gia hạn
+        extensionRejectReason: {
+            type: String,
+            default: "",
+            trim: true,
+        },
+
+        // Người duyệt / từ chối gia hạn gần nhất
+        extensionApprovedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+        },
+
+        // Thời điểm duyệt / từ chối gia hạn gần nhất
+        extensionApprovedAt: {
+            type: Date,
+            default: null,
+        },
+
+        // Lịch sử các lần gia hạn
+        extensionHistory: [
+            {
+                days: {
+                    type: Number,
+                    required: true,
+                    min: 1,
+                },
+                reason: {
+                    type: String,
+                    default: "",
+                    trim: true,
+                },
+                extraAmount: {
+                    type: Number,
+                    default: 0,
+                    min: 0,
+                },
+                status: {
+                    type: String,
+                    enum: ["Approved", "Rejected"],
+                    required: true,
+                },
+                rejectReason: {
+                    type: String,
+                    default: "",
+                    trim: true,
+                },
+                processedBy: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: "User",
+                    default: null,
+                },
+                processedAt: {
+                    type: Date,
+                    default: Date.now,
+                },
+            },
+        ],
+
+        // Trạng thái đơn thuê
         status: {
             type: String,
             enum: [
@@ -92,25 +194,11 @@ const rentalSchema = new mongoose.Schema(
             default: "Pending",
         },
 
-        // Người duyệt phiếu thuê
+        // Người duyệt đơn
         approvedBy: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
             default: null,
-        },
-
-        // Tình trạng thiết bị trước khi bàn giao
-        conditionBeforeRental: {
-            type: String,
-            default: "",
-            trim: true,
-        },
-
-        // Tình trạng thiết bị sau khi trả
-        conditionAfterReturn: {
-            type: String,
-            default: "",
-            trim: true,
         },
 
         // Ghi chú
@@ -125,9 +213,10 @@ const rentalSchema = new mongoose.Schema(
     }
 );
 
-// Index hỗ trợ tìm kiếm phiếu thuê
+// Index
 rentalSchema.index({ userId: 1, createdAt: -1 });
-rentalSchema.index({ deviceId: 1, status: 1 });
+rentalSchema.index({ "items.deviceId": 1, status: 1 });
 rentalSchema.index({ status: 1, createdAt: -1 });
+rentalSchema.index({ extensionStatus: 1, createdAt: -1 });
 
 module.exports = mongoose.model("Rental", rentalSchema);

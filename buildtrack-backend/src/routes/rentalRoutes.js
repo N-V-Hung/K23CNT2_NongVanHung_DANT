@@ -9,6 +9,7 @@ const {
     requestExtension,
     approveExtension,
     rejectExtension,
+    cancelExtension,
     cancelRental,
     deleteRental
 } = require("../controllers/rentalController");
@@ -133,6 +134,21 @@ const rentalRoutes = async (req, res) => {
         return true;
     }
 
+    // POST /api/rentals/:id/extension/cancel
+    const cancelExtensionMatch = pathname.match(
+        /^\/api\/rentals\/([^/]+)\/extension\/cancel$/
+    );
+
+    if (method === "POST" && cancelExtensionMatch) {
+        if (!await authenticate(req, res)) return true;
+        if (!authorize(req.user, ["Customer"], res)) return true;
+
+        req.params = { id: cancelExtensionMatch[1] };
+
+        await cancelExtension(req, res);
+        return true;
+    }
+
     // POST /api/rentals/:id/cancel
     const cancel = pathname.match(/^\/api\/rentals\/([^/]+)\/cancel$/);
 
@@ -145,6 +161,7 @@ const rentalRoutes = async (req, res) => {
         await cancelRental(req, res);
         return true;
     }
+
     // DELETE /api/rentals/:id
     const deleteMatch = pathname.match(/^\/api\/rentals\/([^/]+)$/);
 
@@ -160,8 +177,6 @@ const rentalRoutes = async (req, res) => {
 
     // GET /api/rentals/:id
     const getById = pathname.match(/^\/api\/rentals\/([^/]+)$/);
-
-
 
     if (method === "GET" && getById) {
         if (!await authenticate(req, res)) return true;

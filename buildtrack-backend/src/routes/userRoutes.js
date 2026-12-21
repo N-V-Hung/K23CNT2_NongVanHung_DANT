@@ -4,7 +4,9 @@ const {
     createUser,
     updateUser,
     deleteUser,
-    getCustomers
+    getCustomers,
+    getMyProfile,
+    updateMyProfile
 } = require("../controllers/userController");
 
 const { authenticate, authorize } = require("../middleware/authMiddleware");
@@ -15,6 +17,35 @@ const userRoutes = async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     const pathname = url.pathname;
 
+    // ========================================
+    // GET /api/users/me
+    // Khách hàng xem thông tin cá nhân
+    // ========================================
+    if (method === "GET" && pathname === "/api/users/me") {
+        if (!await authenticate(req, res)) return true;
+
+        if (!authorize(req.user, ["Customer"], res)) {
+            return true;
+        }
+
+        await getMyProfile(req, res);
+        return true;
+    }
+
+    // ========================================
+    // PUT /api/users/me
+    // Khách hàng cập nhật thông tin cá nhân
+    // ========================================
+    if (method === "PUT" && pathname === "/api/users/me") {
+        if (!await authenticate(req, res)) return true;
+
+        if (!authorize(req.user, ["Customer"], res)) {
+            return true;
+        }
+
+        await updateMyProfile(req, res);
+        return true;
+    }
     // ========================================
     // GET /api/users/customers
     // Lấy danh sách khách hàng cho chức năng thuê

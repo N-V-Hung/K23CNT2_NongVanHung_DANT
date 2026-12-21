@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 const { Rental, Device, User } = require("../models");
 
@@ -62,25 +61,57 @@ const toPositiveInteger = (value) => {
 };
 
 // ==============================
-// TÍNH SỐ LƯỢNG ĐÃ ĐƯỢC ĐẶT
-// Các phiếu Approved đang giữ thiết bị
+// LẤY ID DẠNG STRING
 // ==============================
-const getReservedQuantity = async (deviceId, excludeRentalId = null) => {
-    const query = {
-        deviceId,
+const getId = (value) => {
+    if (!value) return "";
+
+    return value._id
+        ? value._id.toString()
+        : value.toString();
+};
+
+// ==============================
+// TÍNH SỐ LƯỢNG ĐÃ ĐƯỢC ĐẶT
+// Các đơn Approved đang giữ thiết bị
+// ==============================
+const getReservedQuantity = async (
+    deviceId,
+    excludeRentalId = null
+) => {
+    const match = {
         status: "Approved"
     };
 
     if (excludeRentalId) {
-        query._id = { $ne: excludeRentalId };
+        match._id = {
+            $ne: new mongoose.Types.ObjectId(
+                excludeRentalId.toString()
+            )
+        };
     }
 
-    const reservedRentals = await Rental.find(query);
+    const result = await Rental.aggregate([
+        { $match: match },
+        { $unwind: "$items" },
+        {
+            $match: {
+                "items.deviceId": new mongoose.Types.ObjectId(
+                    deviceId.toString()
+                )
+            }
+        },
+        {
+            $group: {
+                _id: null,
+                total: {
+                    $sum: "$items.quantity"
+                }
+            }
+        }
+    ]);
 
-    return reservedRentals.reduce(
-        (total, rental) => total + rental.quantity,
-        0
-    );
+    return result.length > 0 ? result[0].total : 0;
 };
 
 // ==============================
@@ -88,43 +119,59 @@ const getReservedQuantity = async (deviceId, excludeRentalId = null) => {
 // ==============================
 const getAllRentals = async (req, res) => {
     try {
-        const url = new URL(req.url, `http://${req.headers.host}`);
-        let query = {};
+        const url = new URL(
+            req.url,
+            `http://${req.headers.host}`
+        );
 
-        // Customer chỉ xem phiếu của mình
+        const query = {};
+
+        // Customer chỉ xem đơn thuê của mình
         if (req.user.role === "Customer") {
             query.userId = req.user.id;
         }
 
-        // Lọc trạng thái
+        // Lọc trạng thái đơn thuê
         const status = url.searchParams.get("status");
 
         if (status) {
             query.status = status;
         }
 
+        // Lọc trạng thái gia hạn
+        const extensionStatus = url.searchParams.get("extensionStatus");
+
+        if (extensionStatus) {
+            query.extensionStatus = extensionStatus;
+        }
+
         const rentals = await Rental.find(query)
             .populate("userId", "fullName email")
-            .populate("deviceId", "deviceCode name price quantity status")
+            .populate({
+                path: "items.deviceId",
+                select: "deviceCode name price quantity status image"
+            })
             .populate("approvedBy", "fullName")
+            .populate("extensionApprovedBy", "fullName")
             .sort({ createdAt: -1 });
 
         sendResponse(res, 200, {
             success: true,
             data: rentals
         });
+
     } catch (error) {
         console.error("Get rentals error:", error);
 
         sendResponse(res, 500, {
             success: false,
-            message: "Lỗi khi lấy danh sách phiếu thuê"
+            message: "Lỗi khi lấy danh sách đơn thuê"
         });
     }
 };
 
 // ==============================
-// LẤY PHIẾU THUÊ THEO ID
+// LẤY ĐƠN THUÊ THEO ID
 // ==============================
 const getRentalById = async (req, res) => {
     try {
@@ -133,30 +180,34 @@ const getRentalById = async (req, res) => {
         if (!isValidId(id)) {
             return sendResponse(res, 400, {
                 success: false,
-                message: "ID phiếu thuê không hợp lệ"
+                message: "ID đơn thuê không hợp lệ"
             });
         }
 
         const rental = await Rental.findById(id)
             .populate("userId", "fullName email")
-            .populate("deviceId")
-            .populate("approvedBy", "fullName");
+            .populate({
+                path: "items.deviceId"
+            })
+            .populate("approvedBy", "fullName")
+            .populate("extensionApprovedBy", "fullName")
+            .populate("extensionHistory.processedBy", "fullName");
 
         if (!rental) {
             return sendResponse(res, 404, {
                 success: false,
-                message: "Không tìm thấy phiếu thuê"
+                message: "Không tìm thấy đơn thuê"
             });
         }
 
-        // Customer chỉ xem phiếu của mình
+        // Customer chỉ xem đơn thuê của mình
         if (
             req.user.role === "Customer" &&
-            rental.userId._id.toString() !== req.user.id
+            getId(rental.userId) !== req.user.id
         ) {
             return sendResponse(res, 403, {
                 success: false,
-                message: "Bạn không có quyền xem phiếu thuê này"
+                message: "Bạn không có quyền xem đơn thuê này"
             });
         }
 
@@ -164,35 +215,48 @@ const getRentalById = async (req, res) => {
             success: true,
             data: rental
         });
+
     } catch (error) {
         console.error("Get rental error:", error);
 
         sendResponse(res, 500, {
             success: false,
-            message: "Lỗi khi lấy thông tin phiếu thuê"
+            message: "Lỗi khi lấy thông tin đơn thuê"
         });
     }
 };
 
 // ==============================
-// TẠO YÊU CẦU THUÊ
-// ==============================
-// ==============================
-// TẠO YÊU CẦU THUÊ
+// TẠO ĐƠN THUÊ NHIỀU THIẾT BỊ
 // ==============================
 const createRental = async (req, res) => {
     try {
         const data = await getRequestBody(req);
 
-        const deviceId = data.deviceId;
-        const quantity = toPositiveInteger(data.quantity);
-        const rentalDuration = toPositiveInteger(data.rentalDuration);
+        const items = data.items;
+        const rentalDuration = toPositiveInteger(
+            data.rentalDuration
+        );
         const note = data.note || "";
+
+        // Kiểm tra danh sách thiết bị
+        if (!Array.isArray(items) || items.length === 0) {
+            return sendResponse(res, 400, {
+                success: false,
+                message: "Đơn thuê phải có ít nhất một thiết bị"
+            });
+        }
+
+        if (rentalDuration === null) {
+            return sendResponse(res, 400, {
+                success: false,
+                message: "Thời gian thuê phải là số nguyên dương"
+            });
+        }
 
         // ==============================
         // XÁC ĐỊNH NGƯỜI THUÊ
         // ==============================
-
         let customerId;
 
         if (
@@ -205,11 +269,10 @@ const createRental = async (req, res) => {
         } else {
             return sendResponse(res, 403, {
                 success: false,
-                message: "Bạn không có quyền tạo phiếu thuê"
+                message: "Bạn không có quyền tạo đơn thuê"
             });
         }
 
-        // Kiểm tra ID khách hàng
         if (!isValidId(customerId)) {
             return sendResponse(res, 400, {
                 success: false,
@@ -217,7 +280,6 @@ const createRental = async (req, res) => {
             });
         }
 
-        // Tìm khách hàng
         const customer = await User.findById(customerId);
 
         if (!customer) {
@@ -227,10 +289,11 @@ const createRental = async (req, res) => {
             });
         }
 
-        // Admin/Manager chỉ được chọn tài khoản Customer
         if (
-            (req.user.role === "Admin" ||
-                req.user.role === "Manager") &&
+            (
+                req.user.role === "Admin" ||
+                req.user.role === "Manager"
+            ) &&
             customer.role !== "Customer"
         ) {
             return sendResponse(res, 400, {
@@ -240,84 +303,104 @@ const createRental = async (req, res) => {
         }
 
         // ==============================
-        // KIỂM TRA THIẾT BỊ
+        // KIỂM TRA TRÙNG THIẾT BỊ
         // ==============================
+        const deviceIds = [];
 
-        if (!isValidId(deviceId)) {
-            return sendResponse(res, 400, {
-                success: false,
-                message: "ID thiết bị không hợp lệ"
-            });
-        }
+        for (const item of items) {
+            if (!item.deviceId || !isValidId(item.deviceId)) {
+                return sendResponse(res, 400, {
+                    success: false,
+                    message: "ID thiết bị không hợp lệ"
+                });
+            }
 
-        if (
-            quantity === null ||
-            rentalDuration === null
-        ) {
-            return sendResponse(res, 400, {
-                success: false,
-                message: "Số lượng và thời gian thuê phải là số nguyên dương"
-            });
-        }
+            if (deviceIds.includes(item.deviceId.toString())) {
+                return sendResponse(res, 400, {
+                    success: false,
+                    message: "Thiết bị bị trùng trong đơn thuê"
+                });
+            }
 
-        const device = await Device.findById(deviceId);
-
-        if (!device) {
-            return sendResponse(res, 404, {
-                success: false,
-                message: "Không tìm thấy thiết bị"
-            });
-        }
-
-        if (
-            device.status === "Maintenance" ||
-            device.status === "Inactive"
-        ) {
-            return sendResponse(res, 400, {
-                success: false,
-                message: "Thiết bị hiện không thể cho thuê"
-            });
+            deviceIds.push(item.deviceId.toString());
         }
 
         // ==============================
-        // KIỂM TRA SỐ LƯỢNG
+        // KIỂM TRA TỪNG THIẾT BỊ
         // ==============================
+        const rentalItems = [];
+        let totalPrice = 0;
 
-        const reservedQuantity =
-            await getReservedQuantity(deviceId);
+        for (const item of items) {
+            const quantity = toPositiveInteger(item.quantity);
 
-        const availableQuantity =
-            device.quantity - reservedQuantity;
+            if (quantity === null) {
+                return sendResponse(res, 400, {
+                    success: false,
+                    message: "Số lượng từng thiết bị phải là số nguyên dương"
+                });
+            }
 
-        if (quantity > availableQuantity) {
-            return sendResponse(res, 400, {
-                success: false,
-                message: `Số lượng thiết bị còn khả dụng là ${Math.max(
-                    availableQuantity,
-                    0
-                )}`
+            const device = await Device.findById(item.deviceId);
+
+            if (!device) {
+                return sendResponse(res, 404, {
+                    success: false,
+                    message: `Không tìm thấy thiết bị có ID ${item.deviceId}`
+                });
+            }
+
+            if (
+                device.status === "Maintenance" ||
+                device.status === "Inactive"
+            ) {
+                return sendResponse(res, 400, {
+                    success: false,
+                    message: `Thiết bị ${device.name} hiện không thể cho thuê`
+                });
+            }
+
+            const reservedQuantity = await getReservedQuantity(
+                device._id
+            );
+
+            const availableQuantity =
+                device.quantity - reservedQuantity;
+
+            if (quantity > availableQuantity) {
+                return sendResponse(res, 400, {
+                    success: false,
+                    message:
+                        `Thiết bị ${device.name} chỉ còn ` +
+                        `${Math.max(availableQuantity, 0)} chiếc khả dụng`
+                });
+            }
+
+            // Giá lấy từ cơ sở dữ liệu, không lấy từ Frontend
+            const price = Number(device.price);
+
+            const itemTotalPrice =
+                price * quantity * rentalDuration;
+
+            rentalItems.push({
+                deviceId: device._id,
+                quantity,
+                price,
+                totalPrice: itemTotalPrice,
+                conditionBeforeRental: "",
+                conditionAfterReturn: ""
             });
+
+            totalPrice += itemTotalPrice;
         }
 
         // ==============================
-        // TÍNH TIỀN
+        // TẠO MỘT ĐƠN THUÊ
         // ==============================
-
-        const price = device.price;
-
-        const totalPrice =
-            price * quantity * rentalDuration;
-
-        // ==============================
-        // TẠO PHIẾU
-        // ==============================
-
         const rental = await Rental.create({
             userId: customerId,
-            deviceId,
-            quantity,
+            items: rentalItems,
             rentalDuration,
-            price,
             totalPrice,
             note,
             status: "Pending"
@@ -325,7 +408,7 @@ const createRental = async (req, res) => {
 
         sendResponse(res, 201, {
             success: true,
-            message: "Tạo yêu cầu thuê thành công",
+            message: "Tạo đơn thuê nhiều thiết bị thành công",
             data: rental
         });
 
@@ -334,12 +417,13 @@ const createRental = async (req, res) => {
 
         sendResponse(res, 500, {
             success: false,
-            message: "Lỗi khi tạo yêu cầu thuê"
+            message: "Lỗi khi tạo đơn thuê"
         });
     }
 };
+
 // ==============================
-// DUYỆT YÊU CẦU THUÊ
+// DUYỆT ĐƠN THUÊ
 // ==============================
 const approveRental = async (req, res) => {
     try {
@@ -348,7 +432,7 @@ const approveRental = async (req, res) => {
         if (!isValidId(id)) {
             return sendResponse(res, 400, {
                 success: false,
-                message: "ID phiếu thuê không hợp lệ"
+                message: "ID đơn thuê không hợp lệ"
             });
         }
 
@@ -357,44 +441,54 @@ const approveRental = async (req, res) => {
         if (!rental) {
             return sendResponse(res, 404, {
                 success: false,
-                message: "Không tìm thấy phiếu thuê"
+                message: "Không tìm thấy đơn thuê"
             });
         }
 
         if (rental.status !== "Pending") {
             return sendResponse(res, 400, {
                 success: false,
-                message: "Phiếu thuê không ở trạng thái chờ duyệt"
+                message: "Đơn thuê không ở trạng thái chờ duyệt"
             });
         }
 
-        const device = await Device.findById(rental.deviceId);
+        // Kiểm tra tất cả thiết bị trong đơn
+        for (const item of rental.items) {
+            const device = await Device.findById(item.deviceId);
 
-        if (!device) {
-            return sendResponse(res, 404, {
-                success: false,
-                message: "Không tìm thấy thiết bị"
-            });
-        }
+            if (!device) {
+                return sendResponse(res, 404, {
+                    success: false,
+                    message: "Không tìm thấy một thiết bị trong đơn thuê"
+                });
+            }
 
-        if (
-            device.status === "Maintenance" ||
-            device.status === "Inactive"
-        ) {
-            return sendResponse(res, 400, {
-                success: false,
-                message: "Thiết bị không đủ điều kiện cho thuê"
-            });
-        }
+            if (
+                device.status === "Maintenance" ||
+                device.status === "Inactive"
+            ) {
+                return sendResponse(res, 400, {
+                    success: false,
+                    message: `Thiết bị ${device.name} không đủ điều kiện cho thuê`
+                });
+            }
 
-        const reservedQuantity = await getReservedQuantity(device._id);
-        const availableQuantity = device.quantity - reservedQuantity;
+            const reservedQuantity = await getReservedQuantity(
+                device._id,
+                rental._id
+            );
 
-        if (rental.quantity > availableQuantity) {
-            return sendResponse(res, 400, {
-                success: false,
-                message: `Số lượng thiết bị còn khả dụng là ${Math.max(availableQuantity, 0)}`
-            });
+            const availableQuantity =
+                device.quantity - reservedQuantity;
+
+            if (item.quantity > availableQuantity) {
+                return sendResponse(res, 400, {
+                    success: false,
+                    message:
+                        `Thiết bị ${device.name} chỉ còn ` +
+                        `${Math.max(availableQuantity, 0)} chiếc khả dụng`
+                });
+            }
         }
 
         rental.status = "Approved";
@@ -404,21 +498,22 @@ const approveRental = async (req, res) => {
 
         sendResponse(res, 200, {
             success: true,
-            message: "Duyệt yêu cầu thuê thành công",
+            message: "Duyệt đơn thuê thành công",
             data: rental
         });
+
     } catch (error) {
         console.error("Approve rental error:", error);
 
         sendResponse(res, 500, {
             success: false,
-            message: "Lỗi khi duyệt yêu cầu thuê"
+            message: "Lỗi khi duyệt đơn thuê"
         });
     }
 };
 
 // ==============================
-// TỪ CHỐI YÊU CẦU THUÊ
+// TỪ CHỐI ĐƠN THUÊ
 // ==============================
 const rejectRental = async (req, res) => {
     try {
@@ -427,7 +522,7 @@ const rejectRental = async (req, res) => {
         if (!isValidId(id)) {
             return sendResponse(res, 400, {
                 success: false,
-                message: "ID phiếu thuê không hợp lệ"
+                message: "ID đơn thuê không hợp lệ"
             });
         }
 
@@ -437,14 +532,14 @@ const rejectRental = async (req, res) => {
         if (!rental) {
             return sendResponse(res, 404, {
                 success: false,
-                message: "Không tìm thấy phiếu thuê"
+                message: "Không tìm thấy đơn thuê"
             });
         }
 
         if (rental.status !== "Pending") {
             return sendResponse(res, 400, {
                 success: false,
-                message: "Chỉ có thể từ chối phiếu đang chờ duyệt"
+                message: "Chỉ có thể từ chối đơn đang chờ duyệt"
             });
         }
 
@@ -452,28 +547,30 @@ const rejectRental = async (req, res) => {
         rental.approvedBy = req.user.id;
 
         if (data.reason && data.reason.trim()) {
-            rental.note = `${rental.note || ""}\nLý do từ chối: ${data.reason.trim()}`;
+            rental.note =
+                `${rental.note || ""}\nLý do từ chối: ${data.reason.trim()}`;
         }
 
         await rental.save();
 
         sendResponse(res, 200, {
             success: true,
-            message: "Từ chối yêu cầu thuê thành công",
+            message: "Từ chối đơn thuê thành công",
             data: rental
         });
+
     } catch (error) {
         console.error("Reject rental error:", error);
 
         sendResponse(res, 500, {
             success: false,
-            message: "Lỗi khi từ chối yêu cầu thuê"
+            message: "Lỗi khi từ chối đơn thuê"
         });
     }
 };
 
 // ==============================
-// BÀN GIAO THIẾT BỊ
+// BÀN GIAO TẤT CẢ THIẾT BỊ
 // ==============================
 const handoverRental = async (req, res) => {
     try {
@@ -482,7 +579,7 @@ const handoverRental = async (req, res) => {
         if (!isValidId(id)) {
             return sendResponse(res, 400, {
                 success: false,
-                message: "ID phiếu thuê không hợp lệ"
+                message: "ID đơn thuê không hợp lệ"
             });
         }
 
@@ -492,73 +589,119 @@ const handoverRental = async (req, res) => {
         if (!rental) {
             return sendResponse(res, 404, {
                 success: false,
-                message: "Không tìm thấy phiếu thuê"
+                message: "Không tìm thấy đơn thuê"
             });
         }
 
         if (rental.status !== "Approved") {
             return sendResponse(res, 400, {
                 success: false,
-                message: "Phiếu thuê chưa được duyệt"
+                message: "Đơn thuê chưa được duyệt"
             });
         }
 
-        const device = await Device.findById(rental.deviceId);
+        // Kiểm tra toàn bộ thiết bị trước khi trừ kho
+        const devicesToUpdate = [];
 
-        if (!device) {
-            return sendResponse(res, 404, {
-                success: false,
-                message: "Không tìm thấy thiết bị"
+        for (const item of rental.items) {
+            const device = await Device.findById(item.deviceId);
+
+            if (!device) {
+                return sendResponse(res, 404, {
+                    success: false,
+                    message: "Không tìm thấy một thiết bị trong đơn thuê"
+                });
+            }
+
+            if (
+                device.status === "Maintenance" ||
+                device.status === "Inactive"
+            ) {
+                return sendResponse(res, 400, {
+                    success: false,
+                    message: `Thiết bị ${device.name} không đủ điều kiện bàn giao`
+                });
+            }
+
+            const otherReservedQuantity =
+                await getReservedQuantity(
+                    device._id,
+                    rental._id
+                );
+
+            const availableQuantity =
+                device.quantity - otherReservedQuantity;
+
+            if (item.quantity > availableQuantity) {
+                return sendResponse(res, 400, {
+                    success: false,
+                    message: `Không đủ số lượng thiết bị ${device.name} để bàn giao`
+                });
+            }
+
+            devicesToUpdate.push({
+                device,
+                item,
+                oldQuantity: device.quantity,
+                oldStatus: device.status
             });
         }
 
-        if (
-            device.status === "Maintenance" ||
-            device.status === "Inactive"
-        ) {
-            return sendResponse(res, 400, {
-                success: false,
-                message: "Thiết bị không đủ điều kiện bàn giao"
-            });
+        // Cập nhật từng thiết bị
+        try {
+            for (const entry of devicesToUpdate) {
+                const { device, item } = entry;
+
+                device.quantity -= item.quantity;
+
+                device.status =
+                    device.quantity === 0
+                        ? "Rented"
+                        : "Available";
+
+                await device.save();
+
+                // Lưu tình trạng trước khi bàn giao
+                const condition =
+                    data.conditions &&
+                    data.conditions[getId(item.deviceId)];
+
+                item.conditionBeforeRental =
+                    condition ||
+                    data.conditionBeforeRental ||
+                    "";
+            }
+
+            const handoverDate = new Date();
+            const expectedReturnDate = new Date(handoverDate);
+            expectedReturnDate.setDate(
+                expectedReturnDate.getDate() + rental.rentalDuration
+            );
+
+            rental.status = "Rented";
+            rental.handoverDate = handoverDate;
+            rental.expectedReturnDate = expectedReturnDate;
+
+            await rental.save();
+
+        } catch (updateError) {
+            // Khôi phục số lượng nếu cập nhật bị lỗi
+            for (const entry of devicesToUpdate) {
+                entry.device.quantity = entry.oldQuantity;
+                entry.device.status = entry.oldStatus;
+
+                await entry.device.save().catch(console.error);
+            }
+
+            throw updateError;
         }
-
-        // Các phiếu Approved khác đang giữ thiết bị
-        const otherReservedQuantity = await getReservedQuantity(
-            device._id,
-            rental._id
-        );
-
-        const availableQuantity = device.quantity - otherReservedQuantity;
-
-        if (rental.quantity > availableQuantity) {
-            return sendResponse(res, 400, {
-                success: false,
-                message: "Số lượng thiết bị không đủ để bàn giao"
-            });
-        }
-
-        // Trừ số lượng khi bàn giao
-        device.quantity -= rental.quantity;
-
-        if (device.quantity === 0) {
-            device.status = "Rented";
-        } else {
-            device.status = "Available";
-        }
-
-        await device.save();
-
-        rental.status = "Rented";
-        rental.handoverDate = new Date();
-        rental.conditionBeforeRental = data.conditionBeforeRental || "";
-
-        await rental.save();
 
         sendResponse(res, 200, {
             success: true,
-            message: "Bàn giao thiết bị thành công",
+            message: "Bàn giao tất cả thiết bị thành công",
             data: rental
         });
+
     } catch (error) {
         console.error("Handover rental error:", error);
 
@@ -570,7 +713,7 @@ const handoverRental = async (req, res) => {
 };
 
 // ==============================
-// TRẢ THIẾT BỊ
+// HOÀN TRẢ TẤT CẢ THIẾT BỊ
 // ==============================
 const returnRental = async (req, res) => {
     try {
@@ -579,7 +722,7 @@ const returnRental = async (req, res) => {
         if (!isValidId(id)) {
             return sendResponse(res, 400, {
                 success: false,
-                message: "ID phiếu thuê không hợp lệ"
+                message: "ID đơn thuê không hợp lệ"
             });
         }
 
@@ -589,49 +732,110 @@ const returnRental = async (req, res) => {
         if (!rental) {
             return sendResponse(res, 404, {
                 success: false,
-                message: "Không tìm thấy phiếu thuê"
+                message: "Không tìm thấy đơn thuê"
             });
         }
 
         if (rental.status !== "Rented") {
             return sendResponse(res, 400, {
                 success: false,
-                message: "Phiếu thuê không ở trạng thái đang thuê"
+                message: "Đơn thuê không ở trạng thái đang thuê"
             });
         }
 
-        const device = await Device.findById(rental.deviceId);
+        const devicesToUpdate = [];
 
-        if (!device) {
-            return sendResponse(res, 404, {
-                success: false,
-                message: "Không tìm thấy thiết bị"
+        // Kiểm tra thiết bị trước khi nhận trả
+        for (const item of rental.items) {
+            const device = await Device.findById(item.deviceId);
+
+            if (!device) {
+                return sendResponse(res, 404, {
+                    success: false,
+                    message: "Không tìm thấy một thiết bị trong đơn thuê"
+                });
+            }
+
+            devicesToUpdate.push({
+                device,
+                item,
+                oldQuantity: device.quantity,
+                oldStatus: device.status
             });
         }
 
-        // Cộng lại số lượng thiết bị khi nhận trả
-        device.quantity += rental.quantity;
+        try {
+            // Cộng lại số lượng từng thiết bị
+            for (const entry of devicesToUpdate) {
+                const { device, item } = entry;
 
-        if (
-            device.status !== "Maintenance" &&
-            device.status !== "Inactive"
-        ) {
-            device.status = "Available";
+                device.quantity += item.quantity;
+
+                if (
+                    device.status !== "Maintenance" &&
+                    device.status !== "Inactive"
+                ) {
+                    device.status = "Available";
+                }
+
+                await device.save();
+
+                const condition =
+                    data.conditions &&
+                    data.conditions[getId(item.deviceId)];
+
+                item.conditionAfterReturn =
+                    condition ||
+                    data.conditionAfterReturn ||
+                    "";
+            }
+
+            const now = new Date();
+            rental.status = "Returned";
+            rental.actualReturnDate = now;
+
+            // Đóng yêu cầu gia hạn đang chờ nếu khách trả thiết bị
+            if (rental.extensionStatus === "Pending") {
+                const rejectReason = "Đơn thuê đã hoàn trả thiết bị";
+
+                rental.extensionStatus = "Rejected";
+                rental.extensionRejectReason = rejectReason;
+                rental.extensionApprovedBy = req.user.id;
+                rental.extensionApprovedAt = now;
+
+                if (rental.extensionDays >= 1) {
+                    rental.extensionHistory.push({
+                        days: rental.extensionDays,
+                        reason: rental.extensionReason,
+                        extraAmount: 0,
+                        status: "Rejected",
+                        rejectReason,
+                        processedBy: req.user.id,
+                        processedAt: now
+                    });
+                }
+            }
+
+            await rental.save();
+
+        } catch (updateError) {
+            // Khôi phục số lượng nếu cập nhật bị lỗi
+            for (const entry of devicesToUpdate) {
+                entry.device.quantity = entry.oldQuantity;
+                entry.device.status = entry.oldStatus;
+
+                await entry.device.save().catch(console.error);
+            }
+
+            throw updateError;
         }
-
-        await device.save();
-
-        rental.status = "Returned";
-        rental.actualReturnDate = new Date();
-        rental.conditionAfterReturn = data.conditionAfterReturn || "";
-
-        await rental.save();
 
         sendResponse(res, 200, {
             success: true,
-            message: "Nhận trả thiết bị thành công",
+            message: "Nhận trả tất cả thiết bị thành công",
             data: rental
         });
+
     } catch (error) {
         console.error("Return rental error:", error);
 
@@ -652,7 +856,7 @@ const requestExtension = async (req, res) => {
         if (!isValidId(id)) {
             return sendResponse(res, 400, {
                 success: false,
-                message: "ID phiếu thuê không hợp lệ"
+                message: "ID đơn thuê không hợp lệ"
             });
         }
 
@@ -662,22 +866,21 @@ const requestExtension = async (req, res) => {
         if (!rental) {
             return sendResponse(res, 404, {
                 success: false,
-                message: "Không tìm thấy phiếu thuê"
+                message: "Không tìm thấy đơn thuê"
             });
         }
 
-        // Kiểm tra quyền sở hữu
-        if (rental.userId.toString() !== req.user.id) {
+        if (getId(rental.userId) !== req.user.id) {
             return sendResponse(res, 403, {
                 success: false,
-                message: "Bạn không có quyền gia hạn phiếu thuê này"
+                message: "Bạn không có quyền gia hạn đơn thuê này"
             });
         }
 
         if (rental.status !== "Rented") {
             return sendResponse(res, 400, {
                 success: false,
-                message: "Chỉ phiếu đang thuê mới được gia hạn"
+                message: "Chỉ đơn đang thuê mới được gia hạn"
             });
         }
 
@@ -688,8 +891,14 @@ const requestExtension = async (req, res) => {
             });
         }
 
-        const extensionDays = toPositiveInteger(data.extensionDays);
-        const reason = data.reason || data.extensionReason || "";
+        const extensionDays = toPositiveInteger(
+            data.extensionDays
+        );
+
+        const reason =
+            data.reason ||
+            data.extensionReason ||
+            "";
 
         if (extensionDays === null) {
             return sendResponse(res, 400, {
@@ -698,7 +907,10 @@ const requestExtension = async (req, res) => {
             });
         }
 
-        if (typeof reason !== "string" || !reason.trim()) {
+        if (
+            typeof reason !== "string" ||
+            !reason.trim()
+        ) {
             return sendResponse(res, 400, {
                 success: false,
                 message: "Vui lòng nhập lý do gia hạn"
@@ -708,6 +920,7 @@ const requestExtension = async (req, res) => {
         rental.extensionDays = extensionDays;
         rental.extensionReason = reason.trim();
         rental.extensionStatus = "Pending";
+        rental.extensionRejectReason = "";
 
         await rental.save();
 
@@ -716,6 +929,7 @@ const requestExtension = async (req, res) => {
             message: "Gửi yêu cầu gia hạn thành công",
             data: rental
         });
+
     } catch (error) {
         console.error("Request extension error:", error);
 
@@ -736,7 +950,7 @@ const approveExtension = async (req, res) => {
         if (!isValidId(id)) {
             return sendResponse(res, 400, {
                 success: false,
-                message: "ID phiếu thuê không hợp lệ"
+                message: "ID đơn thuê không hợp lệ"
             });
         }
 
@@ -745,7 +959,7 @@ const approveExtension = async (req, res) => {
         if (!rental) {
             return sendResponse(res, 404, {
                 success: false,
-                message: "Không tìm thấy phiếu thuê"
+                message: "Không tìm thấy đơn thuê"
             });
         }
 
@@ -759,18 +973,74 @@ const approveExtension = async (req, res) => {
             });
         }
 
-        if (!rental.extensionDays || rental.extensionDays < 1) {
+        if (
+            !rental.extensionDays ||
+            rental.extensionDays < 1
+        ) {
             return sendResponse(res, 400, {
                 success: false,
                 message: "Số ngày gia hạn không hợp lệ"
             });
         }
 
-        rental.rentalDuration += rental.extensionDays;
-        rental.totalPrice =
-            rental.price * rental.quantity * rental.rentalDuration;
+        // Kiểm tra thiết bị có đang bảo trì / ngừng hoạt động không
+        for (const item of rental.items) {
+            const device = await Device.findById(item.deviceId);
+
+            if (
+                !device ||
+                device.status === "Maintenance" ||
+                device.status === "Inactive"
+            ) {
+                return sendResponse(res, 400, {
+                    success: false,
+                    message: `Thiết bị ${device ? device.name : ""} hiện không đủ điều kiện gia hạn`
+                });
+            }
+        }
+
+        const oldTotalPrice = rental.totalPrice;
+        const newDuration =
+            rental.rentalDuration + rental.extensionDays;
+
+        let newTotalPrice = 0;
+
+        // Tính lại tiền từng thiết bị
+        for (const item of rental.items) {
+            item.totalPrice =
+                item.price *
+                item.quantity *
+                newDuration;
+
+            newTotalPrice += item.totalPrice;
+        }
+
+        const now = new Date();
+
+        rental.rentalDuration = newDuration;
+        rental.totalPrice = newTotalPrice;
+
+        if (rental.handoverDate) {
+            const expectedReturnDate = new Date(rental.handoverDate);
+            expectedReturnDate.setDate(
+                expectedReturnDate.getDate() + newDuration
+            );
+            rental.expectedReturnDate = expectedReturnDate;
+        }
 
         rental.extensionStatus = "Approved";
+        rental.extensionApprovedBy = req.user.id;
+        rental.extensionApprovedAt = now;
+        rental.extensionRejectReason = "";
+
+        rental.extensionHistory.push({
+            days: rental.extensionDays,
+            reason: rental.extensionReason,
+            extraAmount: Math.max(newTotalPrice - oldTotalPrice, 0),
+            status: "Approved",
+            processedBy: req.user.id,
+            processedAt: now
+        });
 
         await rental.save();
 
@@ -779,6 +1049,7 @@ const approveExtension = async (req, res) => {
             message: "Duyệt gia hạn thành công",
             data: rental
         });
+
     } catch (error) {
         console.error("Approve extension error:", error);
 
@@ -799,16 +1070,17 @@ const rejectExtension = async (req, res) => {
         if (!isValidId(id)) {
             return sendResponse(res, 400, {
                 success: false,
-                message: "ID phiếu thuê không hợp lệ"
+                message: "ID đơn thuê không hợp lệ"
             });
         }
 
+        const data = await getRequestBody(req);
         const rental = await Rental.findById(id);
 
         if (!rental) {
             return sendResponse(res, 404, {
                 success: false,
-                message: "Không tìm thấy phiếu thuê"
+                message: "Không tìm thấy đơn thuê"
             });
         }
 
@@ -822,7 +1094,29 @@ const rejectExtension = async (req, res) => {
             });
         }
 
+        const rejectReason =
+            typeof data.reason === "string"
+                ? data.reason.trim()
+                : "";
+
+        const now = new Date();
+
         rental.extensionStatus = "Rejected";
+        rental.extensionRejectReason = rejectReason;
+        rental.extensionApprovedBy = req.user.id;
+        rental.extensionApprovedAt = now;
+
+        if (rental.extensionDays >= 1) {
+            rental.extensionHistory.push({
+                days: rental.extensionDays,
+                reason: rental.extensionReason,
+                extraAmount: 0,
+                status: "Rejected",
+                rejectReason,
+                processedBy: req.user.id,
+                processedAt: now
+            });
+        }
 
         await rental.save();
 
@@ -831,6 +1125,7 @@ const rejectExtension = async (req, res) => {
             message: "Từ chối gia hạn thành công",
             data: rental
         });
+
     } catch (error) {
         console.error("Reject extension error:", error);
 
@@ -842,16 +1137,16 @@ const rejectExtension = async (req, res) => {
 };
 
 // ==============================
-// HỦY PHIẾU THUÊ
+// HỦY YÊU CẦU GIA HẠN
 // ==============================
-const cancelRental = async (req, res) => {
+const cancelExtension = async (req, res) => {
     try {
         const id = req.params.id;
 
         if (!isValidId(id)) {
             return sendResponse(res, 400, {
                 success: false,
-                message: "ID phiếu thuê không hợp lệ"
+                message: "ID đơn thuê không hợp lệ"
             });
         }
 
@@ -860,25 +1155,90 @@ const cancelRental = async (req, res) => {
         if (!rental) {
             return sendResponse(res, 404, {
                 success: false,
-                message: "Không tìm thấy phiếu thuê"
+                message: "Không tìm thấy đơn thuê"
+            });
+        }
+
+        if (getId(rental.userId) !== req.user.id) {
+            return sendResponse(res, 403, {
+                success: false,
+                message: "Bạn không có quyền hủy yêu cầu gia hạn này"
+            });
+        }
+
+        if (
+            rental.status !== "Rented" ||
+            rental.extensionStatus !== "Pending"
+        ) {
+            return sendResponse(res, 400, {
+                success: false,
+                message: "Không có yêu cầu gia hạn đang chờ xử lý"
+            });
+        }
+
+        rental.extensionStatus = "None";
+        rental.extensionDays = 0;
+        rental.extensionReason = "";
+        rental.extensionRejectReason = "";
+
+        await rental.save();
+
+        sendResponse(res, 200, {
+            success: true,
+            message: "Hủy yêu cầu gia hạn thành công",
+            data: rental
+        });
+
+    } catch (error) {
+        console.error("Cancel extension error:", error);
+
+        sendResponse(res, 500, {
+            success: false,
+            message: "Lỗi khi hủy yêu cầu gia hạn"
+        });
+    }
+};
+
+// ==============================
+// HỦY ĐƠN THUÊ
+// ==============================
+const cancelRental = async (req, res) => {
+    try {
+        const id = req.params.id;
+
+        if (!isValidId(id)) {
+            return sendResponse(res, 400, {
+                success: false,
+                message: "ID đơn thuê không hợp lệ"
+            });
+        }
+
+        const rental = await Rental.findById(id);
+
+        if (!rental) {
+            return sendResponse(res, 404, {
+                success: false,
+                message: "Không tìm thấy đơn thuê"
             });
         }
 
         // Customer chỉ hủy đơn của mình
         if (
             req.user.role === "Customer" &&
-            rental.userId.toString() !== req.user.id
+            getId(rental.userId) !== req.user.id
         ) {
             return sendResponse(res, 403, {
                 success: false,
-                message: "Bạn không có quyền hủy phiếu thuê này"
+                message: "Bạn không có quyền hủy đơn thuê này"
             });
         }
 
-        if (!["Pending", "Approved"].includes(rental.status)) {
+        if (
+            !["Pending", "Approved"].includes(rental.status)
+        ) {
             return sendResponse(res, 400, {
                 success: false,
-                message: "Không thể hủy phiếu thuê ở trạng thái hiện tại"
+                message: "Không thể hủy đơn thuê ở trạng thái hiện tại"
             });
         }
 
@@ -888,20 +1248,22 @@ const cancelRental = async (req, res) => {
 
         sendResponse(res, 200, {
             success: true,
-            message: "Hủy phiếu thuê thành công",
+            message: "Hủy đơn thuê thành công",
             data: rental
         });
+
     } catch (error) {
         console.error("Cancel rental error:", error);
 
         sendResponse(res, 500, {
             success: false,
-            message: "Lỗi khi hủy phiếu thuê"
+            message: "Lỗi khi hủy đơn thuê"
         });
     }
 };
+
 // ==============================
-// XÓA PHIẾU THUÊ
+// XÓA ĐƠN THUÊ
 // ==============================
 const deleteRental = async (req, res) => {
     try {
@@ -910,7 +1272,7 @@ const deleteRental = async (req, res) => {
         if (!isValidId(id)) {
             return sendResponse(res, 400, {
                 success: false,
-                message: "ID phiếu thuê không hợp lệ"
+                message: "ID đơn thuê không hợp lệ"
             });
         }
 
@@ -919,11 +1281,10 @@ const deleteRental = async (req, res) => {
         if (!rental) {
             return sendResponse(res, 404, {
                 success: false,
-                message: "Không tìm thấy phiếu thuê"
+                message: "Không tìm thấy đơn thuê"
             });
         }
 
-        // Chỉ cho phép xóa một số trạng thái
         const allowedStatuses = [
             "Pending",
             "Rejected",
@@ -934,8 +1295,8 @@ const deleteRental = async (req, res) => {
             return sendResponse(res, 400, {
                 success: false,
                 message:
-                    "Không thể xóa phiếu ở trạng thái hiện tại. " +
-                    "Chỉ được xóa phiếu chờ xác nhận, từ chối hoặc đã hủy."
+                    "Không thể xóa đơn ở trạng thái hiện tại. " +
+                    "Chỉ được xóa đơn chờ duyệt, từ chối hoặc đã hủy."
             });
         }
 
@@ -943,7 +1304,7 @@ const deleteRental = async (req, res) => {
 
         sendResponse(res, 200, {
             success: true,
-            message: "Xóa phiếu thuê thành công"
+            message: "Xóa đơn thuê thành công"
         });
 
     } catch (error) {
@@ -951,7 +1312,7 @@ const deleteRental = async (req, res) => {
 
         sendResponse(res, 500, {
             success: false,
-            message: "Lỗi khi xóa phiếu thuê"
+            message: "Lỗi khi xóa đơn thuê"
         });
     }
 };
@@ -970,6 +1331,7 @@ module.exports = {
     requestExtension,
     approveExtension,
     rejectExtension,
+    cancelExtension,
     cancelRental,
     deleteRental
 };

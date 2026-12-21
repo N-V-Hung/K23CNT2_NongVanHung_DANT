@@ -545,6 +545,147 @@ const getCustomers = async (req, res) => {
 };
 
 // ==============================
+// 7. KHÁCH HÀNG XEM THÔNG TIN CÁ NHÂN
+// ==============================
+const getMyProfile = async (req, res) => {
+    try {
+        const userId = req.user?.id || req.user?._id || req.user?.userId;
+
+        if (!userId || !validId(userId)) {
+            return response(res, 401, {
+                success: false,
+                message: "Không xác định được tài khoản đăng nhập"
+            });
+        }
+
+        const user = await User.findById(userId).select("-password");
+
+        if (!user) {
+            return response(res, 404, {
+                success: false,
+                message: "Không tìm thấy tài khoản"
+            });
+        }
+
+        return response(res, 200, {
+            success: true,
+            message: "Lấy thông tin cá nhân thành công",
+            data: user
+        });
+    } catch (error) {
+        console.error("Get my profile error:", error);
+
+        return response(res, 500, {
+            success: false,
+            message: "Không thể lấy thông tin cá nhân"
+        });
+    }
+};
+
+// ==============================
+// 8. KHÁCH HÀNG CẬP NHẬT THÔNG TIN CÁ NHÂN
+// ==============================
+const updateMyProfile = async (req, res) => {
+    try {
+        const userId = req.user?.id || req.user?._id || req.user?.userId;
+
+        if (!userId || !validId(userId)) {
+            return response(res, 401, {
+                success: false,
+                message: "Không xác định được tài khoản đăng nhập"
+            });
+        }
+
+        const user = await User.findById(userId);
+
+        if (!user) {
+            return response(res, 404, {
+                success: false,
+                message: "Không tìm thấy tài khoản"
+            });
+        }
+
+        const body = await getBody(req);
+        const { fullName, email } = body;
+
+        if (fullName !== undefined) {
+            if (
+                typeof fullName !== "string" ||
+                !fullName.trim()
+            ) {
+                return response(res, 400, {
+                    success: false,
+                    message: "Họ tên không được để trống"
+                });
+            }
+
+            user.fullName = fullName.trim();
+        }
+
+        if (email !== undefined) {
+            if (typeof email !== "string") {
+                return response(res, 400, {
+                    success: false,
+                    message: "Email không hợp lệ"
+                });
+            }
+
+            const normalizedEmail = email.trim().toLowerCase();
+
+            if (!validEmail(normalizedEmail)) {
+                return response(res, 400, {
+                    success: false,
+                    message: "Email không hợp lệ"
+                });
+            }
+
+            const existingUser = await User.findOne({
+                email: normalizedEmail,
+                _id: { $ne: user._id }
+            });
+
+            if (existingUser) {
+                return response(res, 409, {
+                    success: false,
+                    message: "Email đã được sử dụng"
+                });
+            }
+
+            user.email = normalizedEmail;
+        }
+
+        await user.save();
+
+        return response(res, 200, {
+            success: true,
+            message: "Cập nhật thông tin cá nhân thành công",
+            data: {
+                _id: user._id,
+                fullName: user.fullName,
+                email: user.email,
+                role: user.role,
+                status: user.status,
+                createdAt: user.createdAt
+            }
+        });
+    } catch (error) {
+        console.error("Update my profile error:", error);
+
+        if (error.code === 11000) {
+            return response(res, 409, {
+                success: false,
+                message: "Email đã được sử dụng"
+            });
+        }
+
+        return response(res, 500, {
+            success: false,
+            message: "Không thể cập nhật thông tin cá nhân"
+        });
+    }
+};
+
+// ==============================
 // EXPORT
 // ==============================
 module.exports = {
@@ -553,5 +694,7 @@ module.exports = {
     createUser,
     updateUser,
     deleteUser,
-    getCustomers
+    getCustomers,
+    getMyProfile,
+    updateMyProfile
 };

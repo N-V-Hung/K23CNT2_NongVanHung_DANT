@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import CustomerSidebar from "../../components/CustomerSidebar";
@@ -43,11 +44,13 @@ function Cart() {
         };
     }, []);
 
+    // Cập nhật số lượng thiết bị
     const handleQuantityChange = (id, quantity) => {
         updateCartQuantity(id, quantity);
         loadCart();
     };
 
+    // Xóa thiết bị khỏi giỏ hàng
     const handleRemove = (id) => {
         if (window.confirm("Bạn có chắc muốn xóa thiết bị này?")) {
             removeFromCart(id);
@@ -55,37 +58,53 @@ function Cart() {
         }
     };
 
+    // Định dạng tiền
     const formatPrice = (price) => {
         return Number(price || 0).toLocaleString("vi-VN") + " VNĐ";
     };
 
+    // Tổng số lượng thiết bị
     const totalQuantity = cart.reduce(
         (total, item) => total + Number(item.quantity || 0),
         0
     );
 
-    // Tổng tiền thuê dự kiến = đơn giá/ngày x số lượng x số ngày
+    // Tổng tiền thuê mỗi ngày
     const totalPrice = cart.reduce(
         (total, item) =>
-            total + Number(item.price || 0) * Number(item.quantity || 0),
+            total +
+            Number(item.price || 0) *
+            Number(item.quantity || 0),
         0
     );
 
-    const estimatedRentalPrice = totalPrice * Number(rentalDuration);
+    // Tổng tiền theo thời hạn thuê
+    const estimatedRentalPrice =
+        totalPrice * Number(rentalDuration);
 
+    // ==============================
+    // GỬI MỘT ĐƠN THUÊ NHIỀU THIẾT BỊ
+    // ==============================
     const handleCheckout = async () => {
         if (cart.length === 0) {
             alert("Giỏ hàng của bạn đang trống.");
             return;
         }
 
-        if (!Number.isInteger(Number(rentalDuration)) || Number(rentalDuration) < 1) {
+        if (
+            !Number.isInteger(Number(rentalDuration)) ||
+            Number(rentalDuration) < 1
+        ) {
             alert("Thời hạn thuê phải là số nguyên lớn hơn hoặc bằng 1 ngày.");
             return;
         }
 
+        // Kiểm tra thiết bị trong giỏ hàng
         const invalidItem = cart.find(
-            (item) => !item.deviceId || Number(item.quantity) < 1
+            (item) =>
+                !item.deviceId ||
+                !Number.isInteger(Number(item.quantity)) ||
+                Number(item.quantity) < 1
         );
 
         if (invalidItem) {
@@ -93,66 +112,65 @@ function Cart() {
             return;
         }
 
+        // Kiểm tra số lượng khả dụng ở giỏ hàng
+        const unavailableItem = cart.find(
+            (item) =>
+                Number(item.quantity) >
+                Number(item.availableQuantity)
+        );
+
+        if (unavailableItem) {
+            alert(
+                `Số lượng thiết bị ${unavailableItem.name} vượt quá số lượng hiện có.`
+            );
+            return;
+        }
+
         setLoading(true);
 
-        const successfulItems = [];
-        const failedItems = [];
-
         try {
-            // Tạo từng phiếu thuê riêng cho mỗi thiết bị
-            for (const item of cart) {
-                try {
-                    await api.post("/rentals", {
-                        deviceId: item.deviceId,
-                        quantity: Number(item.quantity),
-                        rentalDuration: Number(rentalDuration),
-                        note: ""
-                    });
+            // Chuyển toàn bộ thiết bị thành danh sách items
+            const rentalData = {
+                items: cart.map((item) => ({
+                    deviceId: item.deviceId,
+                    quantity: Number(item.quantity)
+                })),
+                rentalDuration: Number(rentalDuration),
+                note: ""
+            };
 
-                    successfulItems.push(item);
-                } catch (error) {
-                    failedItems.push({
-                        name: item.name,
-                        message:
-                            error.response?.data?.message ||
-                            "Không thể tạo yêu cầu thuê."
-                    });
-                }
-            }
+            // Chỉ gọi API MỘT LẦN để tạo một đơn thuê
+            const response = await api.post(
+                "/rentals",
+                rentalData
+            );
 
-            // Chỉ xóa những thiết bị đã tạo phiếu thuê thành công
-            successfulItems.forEach((item) => {
-                removeFromCart(item.deviceId);
-            });
+            if (response.data.success) {
+                // Chỉ xóa giỏ hàng khi tạo đơn thành công
+                cart.forEach((item) => {
+                    removeFromCart(item.deviceId);
+                });
 
-            loadCart();
+                loadCart();
 
-            if (successfulItems.length > 0) {
-                window.alert(
-                    `Đã gửi thành công ${successfulItems.length} yêu cầu thuê thiết bị. Bạn có thể theo dõi tại mục Đơn thuê của tôi.`
+                alert(
+                    "Gửi đơn thuê thành công! Toàn bộ thiết bị đã được thêm vào một đơn thuê. Bạn có thể theo dõi tại mục Đơn thuê của tôi."
                 );
 
                 navigate("/customer/orders");
-            }
-
-            if (failedItems.length > 0) {
-                const errorDetails = failedItems
-                    .map((item) => `- ${item.name}: ${item.message}`)
-                    .join("\n");
-
-                window.alert(
-                    `Có ${failedItems.length} thiết bị chưa gửi được yêu cầu thuê:\n${errorDetails}\n\nCác thiết bị này vẫn được giữ trong giỏ hàng.`
+            } else {
+                alert(
+                    response.data.message ||
+                    "Không thể tạo đơn thuê. Vui lòng thử lại."
                 );
             }
 
-            if (successfulItems.length === 0 && failedItems.length === 0) {
-                alert("Không có yêu cầu thuê nào được gửi.");
-            }
         } catch (error) {
-            console.error("Lỗi tạo phiếu thuê:", error);
+            console.error("Lỗi tạo đơn thuê:", error);
+
             alert(
                 error.response?.data?.message ||
-                "Có lỗi xảy ra khi gửi yêu cầu thuê. Vui lòng thử lại."
+                "Có lỗi xảy ra khi gửi đơn thuê. Vui lòng thử lại."
             );
         } finally {
             setLoading(false);
@@ -169,6 +187,7 @@ function Cart() {
                         <h1>Giỏ hàng của tôi</h1>
                         <p>Quản lý các thiết bị bạn muốn thuê</p>
                     </div>
+
                     <span>{totalQuantity} thiết bị</span>
                 </div>
 
@@ -200,6 +219,7 @@ function Cart() {
                                     <div className="bt-cart-info">
                                         <h3>{item.name}</h3>
                                         <p>Mã thiết bị: {item.deviceCode}</p>
+
                                         <strong>
                                             {formatPrice(item.price)} / ngày
                                         </strong>
@@ -213,7 +233,9 @@ function Cart() {
                                                     item.quantity - 1
                                                 )
                                             }
-                                            disabled={item.quantity <= 1 || loading}
+                                            disabled={
+                                                item.quantity <= 1 || loading
+                                            }
                                         >
                                             -
                                         </button>
@@ -257,7 +279,7 @@ function Cart() {
                         </div>
 
                         <div className="bt-cart-summary">
-                            <h2>Tổng quan giỏ hàng</h2>
+                            <h2>Tổng quan đơn thuê</h2>
 
                             <div>
                                 <span>Tổng số lượng:</span>
@@ -265,7 +287,13 @@ function Cart() {
                             </div>
 
                             <div>
+                                <span>Số loại thiết bị:</span>
+                                <strong>{cart.length}</strong>
+                            </div>
+
+                            <div>
                                 <span>Thời hạn thuê (ngày):</span>
+
                                 <input
                                     type="number"
                                     min="1"
@@ -286,15 +314,16 @@ function Cart() {
 
                             <div className="bt-cart-total">
                                 <span>Tổng tiền thuê dự kiến:</span>
+
                                 <strong>
                                     {formatPrice(estimatedRentalPrice)}
                                 </strong>
                             </div>
 
                             <p>
-                                Tổng tiền được tính theo đơn giá mỗi ngày,
-                                số lượng thiết bị và thời hạn thuê. Yêu cầu
-                                sẽ ở trạng thái chờ xác nhận sau khi gửi.
+                                Tất cả thiết bị trong giỏ hàng sẽ được gửi
+                                thành một đơn thuê duy nhất. Đơn thuê sẽ ở
+                                trạng thái chờ xác nhận sau khi gửi.
                             </p>
 
                             <button
@@ -303,8 +332,8 @@ function Cart() {
                                 disabled={loading}
                             >
                                 {loading
-                                    ? "Đang gửi yêu cầu..."
-                                    : "Gửi yêu cầu thuê thiết bị"}
+                                    ? "Đang gửi đơn thuê..."
+                                    : "Gửi đơn thuê thiết bị"}
                             </button>
                         </div>
                     </>

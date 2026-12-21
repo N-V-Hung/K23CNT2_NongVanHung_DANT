@@ -1,210 +1,456 @@
-/* ==============================
-   CUSTOMER SIDEBAR
-================================ */
+/* =====================================
+   SIDEBAR KHÁCH HÀNG - BUILDTRACK
+===================================== */
 
 .customer-sidebar {
-    width: 260px;
-    min-width: 260px;
-    min-height: 100vh;
-    background: #0f172a;
-    color: #ffffff;
+    width: 256px;
+    flex-shrink: 0;
+    height: 100vh;
+    position: sticky; /* Nếu các trang khác đang dùng margin-left: 256px, đổi thành fixed; left: 0; */
+    top: 0;
+    z-index: 40;
     display: flex;
     flex-direction: column;
-    padding: 25px 18px;
-    font-family: Arial, Helvetica, sans-serif;
-    flex-shrink: 0;
+    padding: 20px 14px 16px;
+    box-sizing: border-box;
+    background: linear-gradient(180deg, #0b1220 0%, #0f172a 55%, #111c34 100%);
+    border-right: 1px solid rgba(148, 163, 184, 0.12);
+    color: #e2e8f0;
+    overflow-y: auto;
+    font-family: "Inter", "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
 }
 
-/* BRAND */
+/* Thanh cuộn mỏng tối màu */
+.customer-sidebar::-webkit-scrollbar {
+    width: 5px;
+}
+
+.customer-sidebar::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.customer-sidebar::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.2);
+    border-radius: 999px;
+}
+
+.customer-sidebar::-webkit-scrollbar-thumb:hover {
+    background: rgba(148, 163, 184, 0.35);
+}
+
+/* =====================================
+   BRAND / LOGO (CLICKABLE -> HOME)
+===================================== */
 
 .customer-sidebar-brand {
     display: flex;
     align-items: center;
+    gap: 8px;
+    padding: 0 2px 14px;
+}
+
+.customer-sidebar-brand-link {
+    display: flex;
+    align-items: center;
     gap: 12px;
-    padding: 5px 10px 30px;
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    border-radius: 13px;
+    text-decoration: none;
+    color: inherit;
+    cursor: pointer;
+    transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.customer-sidebar-brand-link:hover {
+    background: rgba(148, 163, 184, 0.1);
+}
+
+.customer-sidebar-brand-link:active {
+    transform: scale(0.98);
+}
+
+.customer-sidebar-brand-link:focus-visible {
+    outline: 2px solid #60a5fa;
+    outline-offset: 2px;
 }
 
 .customer-sidebar-logo {
-    width: 45px;
-    height: 45px;
-    min-width: 45px;
-    border-radius: 12px;
-    background: #2563eb;
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 24px;
-    font-weight: bold;
-    color: white;
+    flex-shrink: 0;
+    box-shadow: 0 8px 20px -6px rgba(37, 99, 235, 0.72);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.customer-sidebar-logo svg,
+.customer-sidebar-logo img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    border-radius: 11px;
+    object-fit: cover;
+}
+
+.customer-sidebar-brand-link:hover .customer-sidebar-logo {
+    transform: scale(1.05);
+    box-shadow: 0 10px 24px -4px rgba(59, 130, 246, 0.85);
+}
+
+.customer-sidebar-brand-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
 }
 
 .customer-sidebar-brand-text h2 {
     margin: 0;
-    font-size: 20px;
-    color: white;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: #f8fafc;
+    line-height: 1.15;
 }
 
-.customer-sidebar-brand-text span {
-    display: block;
-    font-size: 12px;
+.customer-sidebar-brand-accent {
+    color: #60a5fa;
+}
+
+.customer-sidebar-brand-sub {
+    margin-top: 2px;
+    font-size: 11px;
     color: #94a3b8;
-    margin-top: 4px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
 }
 
-/* MENU TITLE */
+.customer-sidebar-divider {
+    height: 1px;
+    background: linear-gradient(
+        90deg,
+        rgba(148, 163, 184, 0.04) 0%,
+        rgba(148, 163, 184, 0.18) 50%,
+        rgba(148, 163, 184, 0.04) 100%
+    );
+    margin: 0 4px 16px;
+}
+
+/* =====================================
+   MENU NAVIGATION
+===================================== */
 
 .customer-sidebar-menu-title {
+    padding: 0 12px;
+    margin-bottom: 8px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
     color: #64748b;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    padding: 10px 12px;
-    margin-bottom: 10px;
+    text-transform: uppercase;
 }
-
-/* MENU */
 
 .customer-sidebar-menu {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 4px;
 }
 
 .customer-sidebar-link {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 13px 14px;
-    border-radius: 10px;
+    padding: 11px 13px;
+    border-radius: 12px;
+    color: #94a3b8;
     text-decoration: none;
-    color: #cbd5e1;
     font-size: 14px;
+    font-weight: 500;
     transition: all 0.2s ease;
-}
-
-.customer-sidebar-link:hover {
-    background: #1e293b;
-    color: white;
-}
-
-.customer-sidebar-link.active {
-    background: #2563eb;
-    color: white;
 }
 
 .customer-sidebar-icon {
     width: 22px;
-    min-width: 22px;
-    text-align: center;
-    font-size: 18px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: transform 0.2s ease, color 0.2s ease;
 }
 
 .customer-sidebar-label {
+    flex: 1;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-/* BOTTOM */
+.customer-sidebar-active-arrow {
+    opacity: 0;
+    transform: translateX(-4px);
+    transition: all 0.2s ease;
+    flex-shrink: 0;
+}
+
+/* Hover link chưa active */
+.customer-sidebar-link:hover {
+    color: #f8fafc;
+    background: rgba(148, 163, 184, 0.1);
+}
+
+.customer-sidebar-link:hover .customer-sidebar-icon {
+    color: #60a5fa;
+    transform: translateX(1px);
+}
+
+/* Active link */
+.customer-sidebar-link.active {
+    color: #ffffff;
+    font-weight: 600;
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+    box-shadow: 0 10px 20px -10px rgba(37, 99, 235, 0.85);
+}
+
+.customer-sidebar-link.active::before {
+    content: "";
+    position: absolute;
+    left: -14px;
+    top: 22%;
+    height: 56%;
+    width: 3.5px;
+    border-radius: 0 4px 4px 0;
+    background: #60a5fa;
+}
+
+.customer-sidebar-link.active .customer-sidebar-icon {
+    color: #ffffff;
+    transform: none;
+}
+
+.customer-sidebar-link.active .customer-sidebar-active-arrow {
+    opacity: 0.9;
+    transform: translateX(0);
+}
+
+/* =====================================
+   SUPPORT CARD & LOGOUT
+===================================== */
 
 .customer-sidebar-bottom {
     margin-top: auto;
+    padding-top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
 }
 
-/* SUPPORT */
-
 .customer-sidebar-support {
-    background: #1e293b;
-    border: 1px solid #334155;
-    border-radius: 14px;
-    padding: 18px;
-    margin-top: 30px;
+    position: relative;
+    overflow: hidden;
+    padding: 15px 14px;
+    border-radius: 16px;
+    background: linear-gradient(
+        160deg,
+        rgba(30, 58, 138, 0.4) 0%,
+        rgba(15, 23, 42, 0.78) 100%
+    );
+    border: 1px solid rgba(96, 165, 250, 0.22);
+}
+
+.customer-sidebar-support-glow {
+    position: absolute;
+    top: -28px;
+    right: -28px;
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        rgba(59, 130, 246, 0.35),
+        transparent 70%
+    );
+    pointer-events: none;
 }
 
 .customer-sidebar-support-icon {
-    width: 35px;
-    height: 35px;
+    width: 34px;
+    height: 34px;
     border-radius: 10px;
-    background: #334155;
+    background: rgba(59, 130, 246, 0.2);
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    color: #60a5fa;
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #60a5fa;
-    font-weight: bold;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
 }
 
 .customer-sidebar-support h4 {
-    color: white;
-    margin: 0 0 8px;
-    font-size: 14px;
+    margin: 0 0 4px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #f8fafc;
 }
 
 .customer-sidebar-support p {
-    color: #94a3b8;
-    font-size: 12px;
-    line-height: 1.6;
     margin: 0 0 12px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #94a3b8;
 }
 
 .customer-sidebar-support-button {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
     width: 100%;
-    text-align: center;
+    box-sizing: border-box;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+    font-size: 12.5px;
+    font-weight: 600;
     text-decoration: none;
-    border: none;
-    background: #2563eb;
-    color: white;
-    padding: 10px;
-    border-radius: 8px;
-    cursor: pointer;
-    font-size: 13px;
-    transition: 0.2s;
+    transition: all 0.2s ease;
 }
 
 .customer-sidebar-support-button:hover {
-    background: #1d4ed8;
+    background: #2563eb;
+    border-color: #3b82f6;
+    transform: translateY(-1px);
+    box-shadow: 0 8px 16px -8px rgba(37, 99, 235, 0.8);
 }
 
-/* LOGOUT */
-
+/* Nút đăng xuất */
 .customer-sidebar-logout {
     display: flex;
     align-items: center;
     gap: 12px;
     width: 100%;
-    margin-top: 20px;
-    background: transparent;
-    border: none;
+    padding: 11px 13px;
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    background: rgba(15, 23, 42, 0.45);
     color: #cbd5e1;
-    padding: 12px;
-    cursor: pointer;
     font-size: 14px;
-    text-align: left;
-    transition: 0.2s;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
 }
 
 .customer-sidebar-logout:hover {
-    color: white;
-    background: #1e293b;
-    border-radius: 10px;
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(248, 113, 113, 0.4);
+    color: #fca5a5;
 }
 
-/* RESPONSIVE */
+.customer-sidebar-logout:hover .customer-sidebar-icon {
+    color: #f87171;
+    transform: translateX(2px);
+}
 
-@media (max-width: 900px) {
+/* =====================================
+   MOBILE DRAWER & RESPONSIVE
+===================================== */
+
+.customer-sidebar-mobile-toggle,
+.customer-sidebar-mobile-close,
+.customer-sidebar-overlay {
+    display: none;
+}
+
+/* Gọn lại trên màn hình laptop thấp (ví dụ 1366x768) */
+@media (max-height: 760px) {
     .customer-sidebar {
-        width: 220px;
-        min-width: 220px;
+        padding: 14px 12px 12px;
+    }
+
+    .customer-sidebar-brand {
+        padding: 0 2px 10px;
+    }
+
+    .customer-sidebar-divider {
+        margin-bottom: 12px;
+    }
+
+    .customer-sidebar-link {
+        padding: 9px 12px;
+    }
+
+    .customer-sidebar-link.active::before {
+        left: -12px;
+    }
+
+    .customer-sidebar-support {
+        padding: 12px;
+    }
+
+    .customer-sidebar-support p {
+        margin-bottom: 9px;
     }
 }
 
-@media (max-width: 650px) {
-    .customer-sidebar {
-        width: 100%;
-        min-width: 0;
-        min-height: auto;
+@media (max-width: 768px) {
+    .customer-sidebar-mobile-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        position: fixed;
+        top: 14px;
+        left: 14px;
+        z-index: 45;
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #0f172a;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+        cursor: pointer;
     }
 
-    .customer-sidebar-bottom {
-        margin-top: 20px;
+    .customer-sidebar-overlay {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 48;
+        background: rgba(15, 23, 42, 0.55);
+        backdrop-filter: blur(2px);
+    }
+
+    .customer-sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 50;
+        transform: translateX(-100%);
+        transition: transform 0.25s ease;
+    }
+
+    .customer-sidebar.open {
+        transform: translateX(0);
+    }
+
+    .customer-sidebar-mobile-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-left: auto;
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        border: none;
+        background: rgba(148, 163, 184, 0.14);
+        color: #cbd5e1;
+        cursor: pointer;
     }
 }
