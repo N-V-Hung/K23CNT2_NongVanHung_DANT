@@ -69,6 +69,79 @@ const isValidId = (id) => {
 };
 
 // ==============================
+// TÍNH SỐ LƯỢNG KHẢ DỤNG / ĐANG GIỮ / ĐANG THUÊ
+// ==============================
+const attachAvailability = async (devicesInput) => {
+    const isArray = Array.isArray(devicesInput);
+    const list = isArray ? devicesInput : [devicesInput];
+
+    if (list.length === 0) {
+        return isArray ? [] : null;
+    }
+
+    const deviceIds = list.map(
+        (d) => new mongoose.Types.ObjectId(d._id.toString())
+    );
+
+    const stats = await Rental.aggregate([
+        {
+            $match: {
+                status: { $in: ["Approved", "Rented"] }
+            }
+        },
+        { $unwind: "$items" },
+        {
+            $match: {
+                "items.deviceId": { $in: deviceIds }
+            }
+        },
+        {
+            $group: {
+                _id: {
+                    deviceId: "$items.deviceId",
+                    status: "$status"
+                },
+                total: { $sum: "$items.quantity" }
+            }
+        }
+    ]);
+
+    const reservedMap = {};
+    const rentedMap = {};
+
+    for (const row of stats) {
+        const key = row._id.deviceId.toString();
+        if (row._id.status === "Approved") {
+            reservedMap[key] = row.total;
+        } else if (row._id.status === "Rented") {
+            rentedMap[key] = row.total;
+        }
+    }
+
+    const enriched = list.map((device) => {
+        const obj = typeof device.toObject === "function"
+            ? device.toObject()
+            : { ...device };
+        const key = obj._id.toString();
+        const reservedQuantity = reservedMap[key] || 0;
+        const rentedQuantity = rentedMap[key] || 0;
+        const availableQuantity = Math.max(
+            Number(obj.quantity || 0) - reservedQuantity,
+            0
+        );
+
+        return {
+            ...obj,
+            reservedQuantity,
+            rentedQuantity,
+            availableQuantity
+        };
+    });
+
+    return isArray ? enriched : enriched[0];
+};
+
+// ==============================
 // 1. LẤY DANH SÁCH THIẾT BỊ
 // ==============================
 const getDevices = async (req, res) => {
@@ -77,11 +150,13 @@ const getDevices = async (req, res) => {
             .populate("categoryId", "name")
             .sort({ createdAt: -1 });
 
+        const enrichedDevices = await attachAvailability(devices);
+
         return sendJSON(res, 200, {
             success: true,
             message: "Lấy danh sách thiết bị thành công",
-            total: devices.length,
-            data: devices
+            total: enrichedDevices.length,
+            data: enrichedDevices
         });
 
     } catch (error) {
@@ -116,10 +191,12 @@ const getDeviceById = async (req, res, id) => {
             });
         }
 
+        const enrichedDevice = await attachAvailability(device);
+
         return sendJSON(res, 200, {
             success: true,
             message: "Lấy thông tin thiết bị thành công",
-            data: device
+            data: enrichedDevice
         });
 
     } catch (error) {
@@ -598,11 +675,13 @@ const searchDevices = async (req, res) => {
             .populate("categoryId", "name")
             .sort({ createdAt: -1 });
 
+        const enrichedDevices = await attachAvailability(devices);
+
         return sendJSON(res, 200, {
             success: true,
             message: "Tìm kiếm thiết bị thành công",
-            total: devices.length,
-            data: devices
+            total: enrichedDevices.length,
+            data: enrichedDevices
         });
 
     } catch (error) {

@@ -16,6 +16,9 @@ const deviceRoutes = require("./src/routes/deviceRoutes");
 const rentalRoutes = require("./src/routes/rentalRoutes");
 const maintenanceRoutes = require("./src/routes/maintenanceRoutes");
 const statisticsRoutes = require("./src/routes/statisticsRoutes");
+const cartRoutes = require("./src/routes/cartRoutes");
+const paymentRoutes = require("./src/routes/paymentRoutes");
+const notificationRoutes = require("./src/routes/notificationRoutes");
 
 const PORT = process.env.PORT || 5000;
 
@@ -178,6 +181,15 @@ const server = http.createServer(async (req, res) => {
 
         // 9. Statistics Routes
         if (await statisticsRoutes(req, res)) return;
+
+        // 10. Cart Routes
+        if (await cartRoutes(req, res)) return;
+
+        // 11. Payment Routes
+        if (await paymentRoutes(req, res)) return;
+
+        // 12. Notification Routes
+        if (await notificationRoutes(req, res)) return;
 
         // API không tồn tại
         return sendJSON(res, 404, {

@@ -1,5 +1,16 @@
+const crypto = require("crypto");
 const mongoose = require("mongoose");
-const { Rental, Device, User } = require("../models");
+const { Rental, Device, User, Payment } = require("../models");
+const { createNotification, notifyRoles } = require("../services/notificationService");
+
+const generatePaymentCode = (prefix = "PAY") => {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    const suffix = crypto.randomBytes(3).toString("hex").toUpperCase();
+    return `${prefix}${yyyy}${mm}${dd}-${suffix}`;
+};
 
 // ==============================
 // ĐỌC JSON TỪ REQUEST
@@ -406,6 +417,16 @@ const createRental = async (req, res) => {
             status: "Pending"
         });
 
+        if (req.user.role === "Customer") {
+            await notifyRoles(["Manager", "Admin"], {
+                title: "Đơn thuê thiết bị mới",
+                message: `${customer.fullName || customer.email} vừa tạo đơn thuê ${rentalItems.length} loại thiết bị (${rentalDuration} ngày).`,
+                type: "Rental",
+                rentalId: rental._id,
+                link: "/rentals"
+            });
+        }
+
         sendResponse(res, 201, {
             success: true,
             message: "Tạo đơn thuê nhiều thiết bị thành công",
@@ -496,6 +517,34 @@ const approveRental = async (req, res) => {
 
         await rental.save();
 
+        // Tự động tạo phiếu đặt cọc 30% chờ thanh toán nếu đơn chưa có phiếu cọc
+        const existingDeposit = await Payment.findOne({
+            rentalId: rental._id,
+            paymentType: "Deposit"
+        });
+
+        if (!existingDeposit && Number(rental.totalPrice || 0) > 0) {
+            await Payment.create({
+                paymentCode: generatePaymentCode("DEP"),
+                rentalId: rental._id,
+                userId: rental.userId,
+                paymentType: "Deposit",
+                amount: Math.round(Number(rental.totalPrice) * 0.3),
+                method: "BankTransfer",
+                status: "Pending",
+                note: "Tiền đặt cọc 30% tự động tạo khi duyệt đơn thuê"
+            }).catch((err) => console.error("Auto create deposit error:", err));
+        }
+
+        await createNotification({
+            userId: rental.userId,
+            title: "Đơn thuê đã được duyệt",
+            message: `Đơn thuê #${rental._id.toString().slice(-6).toUpperCase()} đã được duyệt. Vui lòng hoàn tất tiền đặt cọc 30% trước khi nhận thiết bị.`,
+            type: "Rental",
+            rentalId: rental._id,
+            link: "/customer/orders"
+        });
+
         sendResponse(res, 200, {
             success: true,
             message: "Duyệt đơn thuê thành công",
@@ -552,6 +601,15 @@ const rejectRental = async (req, res) => {
         }
 
         await rental.save();
+
+        await createNotification({
+            userId: rental.userId,
+            title: "Đơn thuê bị từ chối",
+            message: `Đơn thuê #${rental._id.toString().slice(-6).toUpperCase()} đã bị từ chối.${data.reason && data.reason.trim() ? ` Lý do: ${data.reason.trim()}` : ""}`,
+            type: "Rental",
+            rentalId: rental._id,
+            link: "/customer/orders"
+        });
 
         sendResponse(res, 200, {
             success: true,
@@ -696,6 +754,15 @@ const handoverRental = async (req, res) => {
             throw updateError;
         }
 
+        await createNotification({
+            userId: rental.userId,
+            title: "Thiết bị đã được bàn giao",
+            message: `Đơn thuê #${rental._id.toString().slice(-6).toUpperCase()} đã chuyển sang trạng thái Đang thuê.`,
+            type: "Rental",
+            rentalId: rental._id,
+            link: "/customer/orders"
+        });
+
         sendResponse(res, 200, {
             success: true,
             message: "Bàn giao tất cả thiết bị thành công",
@@ -830,6 +897,15 @@ const returnRental = async (req, res) => {
             throw updateError;
         }
 
+        await createNotification({
+            userId: rental.userId,
+            title: "Đã hoàn trả thiết bị",
+            message: `Đơn thuê #${rental._id.toString().slice(-6).toUpperCase()} đã được xác nhận hoàn trả đầy đủ.`,
+            type: "Rental",
+            rentalId: rental._id,
+            link: "/customer/orders"
+        });
+
         sendResponse(res, 200, {
             success: true,
             message: "Nhận trả tất cả thiết bị thành công",
@@ -923,6 +999,14 @@ const requestExtension = async (req, res) => {
         rental.extensionRejectReason = "";
 
         await rental.save();
+
+        await notifyRoles(["Manager", "Admin"], {
+            title: "Yêu cầu gia hạn mới",
+            message: `${req.user.fullName || "Khách hàng"} yêu cầu gia hạn đơn #${rental._id.toString().slice(-6).toUpperCase()} thêm ${extensionDays} ngày.`,
+            type: "Extension",
+            rentalId: rental._id,
+            link: "/rentals"
+        });
 
         sendResponse(res, 200, {
             success: true,
@@ -1033,16 +1117,41 @@ const approveExtension = async (req, res) => {
         rental.extensionApprovedAt = now;
         rental.extensionRejectReason = "";
 
+        const extraAmount = Math.max(newTotalPrice - oldTotalPrice, 0);
+
         rental.extensionHistory.push({
             days: rental.extensionDays,
             reason: rental.extensionReason,
-            extraAmount: Math.max(newTotalPrice - oldTotalPrice, 0),
+            extraAmount,
             status: "Approved",
             processedBy: req.user.id,
             processedAt: now
         });
 
         await rental.save();
+
+        // Tự động tạo phiếu phí gia hạn chờ thanh toán
+        if (extraAmount > 0) {
+            await Payment.create({
+                paymentCode: generatePaymentCode("EXT"),
+                rentalId: rental._id,
+                userId: rental.userId,
+                paymentType: "ExtensionFee",
+                amount: extraAmount,
+                method: "BankTransfer",
+                status: "Pending",
+                note: `Phí gia hạn thêm ${rental.extensionDays} ngày${rental.extensionReason ? ` - ${rental.extensionReason}` : ""}`
+            }).catch((err) => console.error("Auto create extension fee error:", err));
+        }
+
+        await createNotification({
+            userId: rental.userId,
+            title: "Gia hạn đã được duyệt",
+            message: `Yêu cầu gia hạn đơn #${rental._id.toString().slice(-6).toUpperCase()} (+${rental.extensionDays} ngày) đã được duyệt. Phí phát sinh: ${extraAmount.toLocaleString("vi-VN")} VNĐ.`,
+            type: "Extension",
+            rentalId: rental._id,
+            link: "/customer/orders"
+        });
 
         sendResponse(res, 200, {
             success: true,
@@ -1119,6 +1228,15 @@ const rejectExtension = async (req, res) => {
         }
 
         await rental.save();
+
+        await createNotification({
+            userId: rental.userId,
+            title: "Yêu cầu gia hạn bị từ chối",
+            message: `Yêu cầu gia hạn đơn #${rental._id.toString().slice(-6).toUpperCase()} đã bị từ chối.${rejectReason ? ` Lý do: ${rejectReason}` : ""}`,
+            type: "Extension",
+            rentalId: rental._id,
+            link: "/customer/orders"
+        });
 
         sendResponse(res, 200, {
             success: true,

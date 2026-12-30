@@ -2,7 +2,8 @@ const {
     Device,
     Category,
     Maintenance,
-    Rental
+    Rental,
+    Payment
 } = require("../models");
 
 // ==================================
@@ -189,6 +190,90 @@ const getStatistics = async (req, res) => {
             rentalValueResult[0]?.totalValue || 0;
 
         // ==============================
+        // 8B. THỐNG KÊ DOANH THU TỪ PAYMENTS
+        // ==============================
+        const paymentBreakdown = await Payment.aggregate([
+            {
+                $group: {
+                    _id: {
+                        paymentType: "$paymentType",
+                        status: "$status"
+                    },
+                    totalAmount: { $sum: "$amount" },
+                    count: { $sum: 1 }
+                }
+            }
+        ]);
+
+        const revenue = {
+            depositPaid: 0,
+            rentalFeePaid: 0,
+            extensionFeePaid: 0,
+            penaltyPaid: 0,
+            refundedTotal: 0,
+            pendingTotal: 0,
+            netRevenue: 0,
+            estimatedProfit: 0,
+            totalTransactions: 0
+        };
+
+        for (const row of paymentBreakdown) {
+            const { paymentType, status } = row._id;
+            const amount = Number(row.totalAmount || 0);
+            revenue.totalTransactions += row.count;
+
+            if (status === "Pending") {
+                revenue.pendingTotal += amount;
+            } else if (status === "Paid") {
+                if (paymentType === "Deposit") revenue.depositPaid += amount;
+                if (paymentType === "RentalFee") revenue.rentalFeePaid += amount;
+                if (paymentType === "ExtensionFee") revenue.extensionFeePaid += amount;
+                if (paymentType === "Penalty") revenue.penaltyPaid += amount;
+                if (paymentType === "Refund") revenue.refundedTotal += amount;
+            } else if (status === "Refunded") {
+                revenue.refundedTotal += amount;
+            }
+        }
+
+        revenue.netRevenue =
+            revenue.rentalFeePaid +
+            revenue.extensionFeePaid +
+            revenue.penaltyPaid;
+
+        revenue.estimatedProfit = revenue.netRevenue - totalMaintenanceCost;
+
+        // Doanh thu thực thu theo tháng (từ các phiếu Paid loại RentalFee/ExtensionFee/Penalty)
+        const revenueByMonth = await Payment.aggregate([
+            {
+                $match: {
+                    status: "Paid",
+                    paymentType: { $in: ["RentalFee", "ExtensionFee", "Penalty"] }
+                }
+            },
+            {
+                $addFields: {
+                    effectiveDate: { $ifNull: ["$paidAt", "$createdAt"] }
+                }
+            },
+            {
+                $group: {
+                    _id: {
+                        year: { $year: "$effectiveDate" },
+                        month: { $month: "$effectiveDate" }
+                    },
+                    revenue: { $sum: "$amount" },
+                    transactions: { $sum: 1 }
+                }
+            },
+            {
+                $sort: {
+                    "_id.year": 1,
+                    "_id.month": 1
+                }
+            }
+        ]);
+
+        // ==============================
         // 9. TRẢ KẾT QUẢ
         // ==============================
         return sendJSON(res, 200, {
@@ -204,6 +289,10 @@ const getStatistics = async (req, res) => {
                     totalMaintenanceCost,
                     totalRentalValue
                 },
+
+                revenue,
+
+                revenueByMonth,
 
                 devicesByStatus,
 
