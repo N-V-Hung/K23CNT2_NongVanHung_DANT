@@ -36,10 +36,19 @@ const getImageUrl = (imagePath) => {
 // COMPONENT ẢNH THIẾT BỊ
 // ==============================
 
+const getAvailableQuantity = (item) => {
+    if (item?.availableQuantity !== undefined) {
+        return Math.max(Number(item.availableQuantity || 0), 0);
+    }
+    return Math.max(Number(item?.quantity || 0), 0);
+};
+
 function EquipmentImage({ item }) {
     const [imageError, setImageError] = useState(false);
 
     const imageUrl = getImageUrl(item.image);
+    const availableQty = getAvailableQuantity(item);
+    const isBookedOut = item.status === "Available" && availableQty < 1;
 
     return (
         <div className="bt-equipment-image">
@@ -60,10 +69,15 @@ function EquipmentImage({ item }) {
             )}
 
             <span
-                className={`bt-status ${item.status?.toLowerCase() || ""
-                    }`}
+                className={`bt-status ${
+                    isBookedOut
+                        ? "rented"
+                        : item.status?.toLowerCase() || ""
+                }`}
             >
-                {statusText[item.status] || "Không xác định"}
+                {isBookedOut
+                    ? "Đã đặt hết"
+                    : statusText[item.status] || "Không xác định"}
             </span>
 
         </div>
@@ -199,8 +213,8 @@ function EquipmentList() {
     // THUÊ THIẾT BỊ
     // ==============================
 
-    const handleAddToCart = (item) => {
-        const result = addToCart(item);
+    const handleAddToCart = async (item) => {
+        const result = await addToCart(item, 1);
 
         alert(result.message);
     };
@@ -582,10 +596,28 @@ function EquipmentList() {
                                                     color: "#64748b",
                                                 }}
                                             >
-                                                Số lượng:{" "}
-                                                <strong>
-                                                    {item.quantity}
+                                                Khả dụng:{" "}
+                                                <strong
+                                                    style={{
+                                                        color:
+                                                            getAvailableQuantity(item) > 0
+                                                                ? "#15803d"
+                                                                : "#b91c1c",
+                                                    }}
+                                                >
+                                                    {getAvailableQuantity(item)}
                                                 </strong>
+                                                {item.reservedQuantity > 0 && (
+                                                    <span
+                                                        style={{
+                                                            marginLeft: "6px",
+                                                            color: "#b45309",
+                                                            fontSize: "12px",
+                                                        }}
+                                                    >
+                                                        (kho: {item.quantity}, đã duyệt giữ: {item.reservedQuantity})
+                                                    </span>
+                                                )}
                                             </div>
 
                                             {/* NÚT */}
@@ -603,14 +635,14 @@ function EquipmentList() {
                                                 </button>
 
                                                 {item.status === "Available" &&
-                                                    item.quantity > 0 ? (
+                                                    getAvailableQuantity(item) > 0 ? (
 
                                                     <button
                                                         className="bt-btn-rent"
                                                         onClick={() => handleAddToCart(item)}
                                                         disabled={
                                                             item.status !== "Available" ||
-                                                            Number(item.quantity || 0) < 1
+                                                            getAvailableQuantity(item) < 1
                                                         }
                                                     >
                                                         Thêm vào giỏ hàng
@@ -622,7 +654,9 @@ function EquipmentList() {
                                                         className="bt-disabled-button"
                                                         disabled
                                                     >
-                                                        Không khả dụng
+                                                        {item.status === "Available" && getAvailableQuantity(item) < 1
+                                                            ? "Đã đặt hết"
+                                                            : "Không khả dụng"}
                                                     </button>
 
                                                 )}
@@ -828,11 +862,14 @@ function EquipmentList() {
                                     <div className="bt-detail-info-item">
 
                                         <span>
-                                            Số lượng
+                                            Khả dụng / Tồn kho
                                         </span>
 
                                         <strong>
-                                            {selectedEquipment.quantity ?? 0}
+                                            {getAvailableQuantity(selectedEquipment)} / {selectedEquipment.quantity ?? 0}
+                                            {selectedEquipment.reservedQuantity > 0
+                                                ? ` (giữ chỗ: ${selectedEquipment.reservedQuantity})`
+                                                : ""}
                                         </strong>
 
                                     </div>
@@ -907,7 +944,7 @@ function EquipmentList() {
                             </button>
 
                             {selectedEquipment.status === "Available" &&
-                                selectedEquipment.quantity > 0 && (
+                                getAvailableQuantity(selectedEquipment) > 0 && (
 
                                     <button
                                         type="button"

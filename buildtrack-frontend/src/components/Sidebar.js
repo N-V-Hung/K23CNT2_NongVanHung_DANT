@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
+    Home,
     LayoutDashboard,
     HardHat,
     Boxes,
@@ -10,12 +11,42 @@ import {
     LogOut,
     ClipboardList,
     Wrench,
+    CreditCard,
+    Bell,
 } from "lucide-react";
 
+import api from "../services/api";
 import "../styles/Sidebar.css";
+import "../styles/Notifications.css";
 
 function Sidebar() {
     const navigate = useNavigate();
+    const [unreadCount, setUnreadCount] = useState(0);
+
+    useEffect(() => {
+        let active = true;
+
+        const fetchUnread = async () => {
+            try {
+                const token = sessionStorage.getItem("token");
+                if (!token) return;
+                const res = await api.get("/notifications/unread-count");
+                if (active && res.data?.success) {
+                    setUnreadCount(Number(res.data.unreadCount || 0));
+                }
+            } catch {
+                // Bỏ qua lỗi mạng tạm thời
+            }
+        };
+
+        fetchUnread();
+        window.addEventListener("notificationsUpdated", fetchUnread);
+
+        return () => {
+            active = false;
+            window.removeEventListener("notificationsUpdated", fetchUnread);
+        };
+    }, []);
 
     let user = {};
 
@@ -39,6 +70,12 @@ function Sidebar() {
             : "Người sử dụng";
 
     const menuItems = [
+        {
+            title: "Trang chủ",
+            path: "/home",
+            icon: Home,
+            roles: ["admin", "manager"],
+        },
         {
             title: "Tổng quan",
             path: "/dashboard",
@@ -74,6 +111,19 @@ function Sidebar() {
             path: "/maintenance",
             icon: Wrench,
             roles: ["manager"],
+        },
+        {
+            title: "Quản lý thanh toán",
+            path: "/payments",
+            icon: CreditCard,
+            roles: ["admin", "manager"],
+        },
+        {
+            title: "Thông báo",
+            path: "/notifications",
+            icon: Bell,
+            roles: ["admin", "manager"],
+            badge: unreadCount,
         },
         {
             title: "Tìm kiếm và tra cứu",
@@ -127,6 +177,11 @@ function Sidebar() {
                             >
                                 <Icon size={20} />
                                 <span>{item.title}</span>
+                                {item.badge > 0 && (
+                                    <span className="sidebar-unread-badge">
+                                        {item.badge > 99 ? "99+" : item.badge}
+                                    </span>
+                                )}
                             </NavLink>
                         );
                     })}

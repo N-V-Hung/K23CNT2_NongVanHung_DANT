@@ -49,6 +49,32 @@
 
 /* BUTTON */
 
+.overview-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.overview-home-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 16px;
+    background: white;
+    color: #1e3a8a;
+    border: 1px solid #bfdbfe;
+    border-radius: 9px;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background 0.15s;
+}
+
+.overview-home-link:hover {
+    background: #eff6ff;
+}
+
 .overview-refresh {
     display: flex;
     align-items: center;
@@ -58,7 +84,147 @@
     color: white;
     border: none;
     border-radius: 9px;
+    font-weight: 600;
     cursor: pointer;
+}
+
+/* QUICK LINKS */
+
+.overview-quick-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 24px;
+}
+
+.overview-quick-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    border-radius: 999px;
+    background: white;
+    border: 1px solid #e2e8f0;
+    color: #1e293b;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+    transition: all 0.15s;
+}
+
+.overview-quick-link:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.07);
+}
+
+.overview-quick-link .quick-arrow {
+    color: #94a3b8;
+}
+
+.overview-quick-link.blue {
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+    background: #eff6ff;
+}
+
+.overview-quick-link.green {
+    border-color: #bbf7d0;
+    color: #15803d;
+}
+
+.overview-quick-link.indigo {
+    border-color: #c7d2fe;
+    color: #4338ca;
+}
+
+.overview-quick-link.amber {
+    border-color: #fde68a;
+    color: #b45309;
+}
+
+.overview-quick-link.red {
+    border-color: #fecaca;
+    color: #b91c1c;
+}
+
+.overview-quick-link.purple {
+    border-color: #e9d5ff;
+    color: #7e22ce;
+}
+
+/* SECTION LABEL */
+
+.overview-section-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 6px 0 12px;
+}
+
+.overview-section-label span {
+    font-size: 14px;
+    font-weight: 700;
+    color: #334155;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+.overview-section-label a {
+    font-size: 13px;
+    font-weight: 600;
+    color: #2563eb;
+    text-decoration: none;
+}
+
+.overview-section-label a:hover {
+    text-decoration: underline;
+}
+
+.overview-revenue-chart-panel {
+    margin-bottom: 24px;
+}
+
+.overview-total-pill {
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: #1d4ed8 !important;
+    font-size: 12.5px !important;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.overview-money-value {
+    font-size: 21px !important;
+    line-height: 1.2;
+}
+
+.overview-stat-sub {
+    display: block;
+    margin-top: 8px;
+    color: #64748b;
+    font-size: 12px;
+}
+
+.overview-stat-card.revenue .overview-stat-icon {
+    background: #dcfce7;
+    color: #15803d;
+}
+
+.overview-stat-card.deposit .overview-stat-icon {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
+.overview-stat-card.pending-pay .overview-stat-icon {
+    background: #fef3c7;
+    color: #b45309;
+}
+
+.overview-stat-card.profit .overview-stat-icon {
+    background: #f3e8ff;
+    color: #7e22ce;
 }
 
 .overview-refresh:hover {

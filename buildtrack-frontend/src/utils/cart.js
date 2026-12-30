@@ -1,86 +1,194 @@
+import api from "../services/api";
 
-const CART_KEY = "buildtrack_cart";
-
-export const getCart = () => {
-    try {
-        return JSON.parse(localStorage.getItem(CART_KEY)) || [];
-    } catch {
-        return [];
-    }
-};
-
-const saveCart = (cart) => {
-    localStorage.setItem(CART_KEY, JSON.stringify(cart));
+const emitCartUpdated = () => {
     window.dispatchEvent(new Event("cartUpdated"));
 };
 
-export const addToCart = (device) => {
-    const cart = getCart();
-    const deviceId = device._id || device.id;
+const getErrorMessage = (error, fallback) => {
+    return error?.response?.data?.message || fallback;
+};
 
-    const existing = cart.find(
-        (item) => item.deviceId === deviceId
-    );
+// Lấy giỏ hàng từ Backend (MongoDB)
+export const getCart = async () => {
+    try {
+        const response = await api.get("/cart");
 
-    if (existing) {
-        if (existing.quantity >= Number(device.quantity || 0)) {
+        if (response.data?.success) {
             return {
-                success: false,
-                message: "Số lượng thiết bị đã đạt giới hạn."
+                success: true,
+                data: response.data.data
             };
         }
 
-        existing.quantity += 1;
-    } else {
-        if (Number(device.quantity || 0) < 1) {
-            return {
-                success: false,
-                message: "Thiết bị hiện không còn hàng."
-            };
-        }
+        return {
+            success: false,
+            message: response.data?.message || "Không thể tải giỏ hàng.",
+            data: null
+        };
+    } catch (error) {
+        return {
+            success: false,
+            message: getErrorMessage(error, "Không thể kết nối đến máy chủ."),
+            data: null
+        };
+    }
+};
 
-        cart.push({
-            deviceId,
-            deviceCode: device.deviceCode,
-            name: device.name,
-            price: Number(device.price || 0),
-            image: device.image || "",
-            availableQuantity: Number(device.quantity || 0),
-            quantity: 1
-        });
+// Thêm thiết bị vào giỏ hàng trên Backend
+export const addToCart = async (device, quantity = 1) => {
+    const deviceId = device?._id || device?.id;
+
+    if (!deviceId) {
+        return {
+            success: false,
+            message: "Thiết bị không hợp lệ."
+        };
     }
 
-    saveCart(cart);
+    try {
+        const response = await api.post("/cart/items", {
+            deviceId,
+            quantity: Number(quantity) || 1
+        });
 
-    return {
-        success: true,
-        message: "Đã thêm thiết bị vào giỏ hàng."
-    };
+        if (response.data?.success) {
+            emitCartUpdated();
+        }
+
+        return {
+            success: Boolean(response.data?.success),
+            message: response.data?.message || "Đã thêm thiết bị vào giỏ hàng.",
+            data: response.data?.data || null
+        };
+    } catch (error) {
+        return {
+            success: false,
+            message: getErrorMessage(error, "Không thể thêm thiết bị vào giỏ hàng.")
+        };
+    }
 };
 
-export const updateCartQuantity = (deviceId, quantity) => {
-    const cart = getCart();
-    const item = cart.find(
-        (item) => item.deviceId === deviceId
-    );
+// Cập nhật số ngày thuê / ghi chú của giỏ hàng
+export const updateCartMeta = async ({ rentalDuration, note }) => {
+    try {
+        const payload = {};
 
-    if (!item) return;
+        if (rentalDuration !== undefined) {
+            payload.rentalDuration = Number(rentalDuration);
+        }
 
-    if (
-        quantity < 1 ||
-        quantity > item.availableQuantity
-    ) return;
+        if (note !== undefined) {
+            payload.note = note;
+        }
 
-    item.quantity = quantity;
-    saveCart(cart);
+        const response = await api.put("/cart", payload);
+
+        if (response.data?.success) {
+            emitCartUpdated();
+        }
+
+        return {
+            success: Boolean(response.data?.success),
+            message: response.data?.message || "Đã cập nhật giỏ hàng.",
+            data: response.data?.data || null
+        };
+    } catch (error) {
+        return {
+            success: false,
+            message: getErrorMessage(error, "Không thể cập nhật giỏ hàng.")
+        };
+    }
 };
 
-export const removeFromCart = (deviceId) => {
-    saveCart(
-        getCart().filter(item => item.deviceId !== deviceId)
-    );
+// Cập nhật số lượng 1 thiết bị trong giỏ
+export const updateCartQuantity = async (deviceId, quantity) => {
+    try {
+        const response = await api.put(`/cart/items/${deviceId}`, {
+            quantity: Number(quantity)
+        });
+
+        if (response.data?.success) {
+            emitCartUpdated();
+        }
+
+        return {
+            success: Boolean(response.data?.success),
+            message: response.data?.message || "Đã cập nhật số lượng.",
+            data: response.data?.data || null
+        };
+    } catch (error) {
+        return {
+            success: false,
+            message: getErrorMessage(error, "Không thể cập nhật số lượng.")
+        };
+    }
 };
 
-export const clearCart = () => {
-    saveCart([]);
+// Xóa 1 thiết bị khỏi giỏ
+export const removeFromCart = async (deviceId) => {
+    try {
+        const response = await api.delete(`/cart/items/${deviceId}`);
+
+        if (response.data?.success) {
+            emitCartUpdated();
+        }
+
+        return {
+            success: Boolean(response.data?.success),
+            message: response.data?.message || "Đã xóa thiết bị khỏi giỏ hàng.",
+            data: response.data?.data || null
+        };
+    } catch (error) {
+        return {
+            success: false,
+            message: getErrorMessage(error, "Không thể xóa thiết bị khỏi giỏ hàng.")
+        };
+    }
+};
+
+// Xóa toàn bộ giỏ hàng
+export const clearCart = async () => {
+    try {
+        const response = await api.delete("/cart");
+
+        if (response.data?.success) {
+            emitCartUpdated();
+        }
+
+        return {
+            success: Boolean(response.data?.success),
+            message: response.data?.message || "Đã xóa toàn bộ giỏ hàng.",
+            data: response.data?.data || null
+        };
+    } catch (error) {
+        return {
+            success: false,
+            message: getErrorMessage(error, "Không thể xóa giỏ hàng.")
+        };
+    }
+};
+
+// Chuyển giỏ hàng thành 1 đơn thuê trên Backend
+export const checkoutCart = async ({ rentalDuration, note }) => {
+    try {
+        const response = await api.post("/cart/checkout", {
+            rentalDuration: Number(rentalDuration),
+            note: note || ""
+        });
+
+        if (response.data?.success) {
+            emitCartUpdated();
+        }
+
+        return {
+            success: Boolean(response.data?.success),
+            message: response.data?.message || "Gửi đơn thuê thành công.",
+            data: response.data?.data || null
+        };
+    } catch (error) {
+        return {
+            success: false,
+            message: getErrorMessage(error, "Không thể gửi đơn thuê. Vui lòng thử lại.")
+        };
+    }
 };

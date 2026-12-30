@@ -1,13 +1,14 @@
-
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import CustomerSidebar from "../../components/CustomerSidebar";
 import {
     getCart,
     updateCartQuantity,
-    removeFromCart
+    updateCartMeta,
+    removeFromCart,
+    clearCart,
+    checkoutCart
 } from "../../utils/cart";
-import api from "../../services/api";
 import "../../styles/customer/Cart.css";
 
 const getImageUrl = (imagePath) => {
@@ -28,34 +29,122 @@ function Cart() {
 
     const [cart, setCart] = useState([]);
     const [rentalDuration, setRentalDuration] = useState(1);
-    const [loading, setLoading] = useState(false);
+    const [note, setNote] = useState("");
 
-    const loadCart = () => {
-        setCart(getCart());
+    const [fetching, setFetching] = useState(true);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState("");
+
+    const applyCartData = (data) => {
+        if (!data) {
+            setCart([]);
+            return;
+        }
+
+        setCart(data.items || []);
+        setRentalDuration(data.rentalDuration || 1);
+        setNote(data.note || "");
     };
 
-    useEffect(() => {
-        loadCart();
+    const loadCart = useCallback(async (showSpinner = false) => {
+        if (showSpinner) setFetching(true);
+        setError("");
 
-        window.addEventListener("cartUpdated", loadCart);
+        const result = await getCart();
 
-        return () => {
-            window.removeEventListener("cartUpdated", loadCart);
-        };
+        if (result.success) {
+            applyCartData(result.data);
+        } else {
+            setError(result.message || "Không thể tải giỏ hàng.");
+        }
+
+        setFetching(false);
     }, []);
 
-    // Cập nhật số lượng thiết bị
-    const handleQuantityChange = (id, quantity) => {
-        updateCartQuantity(id, quantity);
-        loadCart();
+    useEffect(() => {
+        loadCart(true);
+    }, [loadCart]);
+
+    // Cập nhật số lượng thiết bị trên Backend
+    const handleQuantityChange = async (deviceId, quantity) => {
+        if (quantity < 1) return;
+
+        setLoading(true);
+        setError("");
+
+        const result = await updateCartQuantity(deviceId, quantity);
+
+        if (result.success) {
+            applyCartData(result.data);
+        } else {
+            setError(result.message);
+        }
+
+        setLoading(false);
     };
 
-    // Xóa thiết bị khỏi giỏ hàng
-    const handleRemove = (id) => {
-        if (window.confirm("Bạn có chắc muốn xóa thiết bị này?")) {
-            removeFromCart(id);
-            loadCart();
+    // Lưu thời hạn thuê / ghi chú vào Backend
+    const handleSaveMeta = async () => {
+        const days = Number(rentalDuration);
+
+        if (!Number.isInteger(days) || days < 1) {
+            setError("Thời hạn thuê phải là số nguyên lớn hơn hoặc bằng 1 ngày.");
+            return;
         }
+
+        setLoading(true);
+        setError("");
+
+        const result = await updateCartMeta({ rentalDuration: days, note });
+
+        if (result.success) {
+            applyCartData(result.data);
+            alert("Đã lưu thời hạn thuê và ghi chú.");
+        } else {
+            setError(result.message);
+        }
+
+        setLoading(false);
+    };
+
+    // Xóa 1 thiết bị khỏi giỏ hàng
+    const handleRemove = async (deviceId) => {
+        if (!window.confirm("Bạn có chắc muốn xóa thiết bị này khỏi giỏ hàng?")) {
+            return;
+        }
+
+        setLoading(true);
+        setError("");
+
+        const result = await removeFromCart(deviceId);
+
+        if (result.success) {
+            applyCartData(result.data);
+        } else {
+            setError(result.message);
+        }
+
+        setLoading(false);
+    };
+
+    // Xóa toàn bộ giỏ hàng
+    const handleClearCart = async () => {
+        if (!window.confirm("Bạn có chắc muốn xóa toàn bộ thiết bị trong giỏ hàng?")) {
+            return;
+        }
+
+        setLoading(true);
+        setError("");
+
+        const result = await clearCart();
+
+        if (result.success) {
+            applyCartData(result.data);
+        } else {
+            setError(result.message);
+        }
+
+        setLoading(false);
     };
 
     // Định dạng tiền
@@ -79,101 +168,60 @@ function Cart() {
     );
 
     // Tổng tiền theo thời hạn thuê
-    const estimatedRentalPrice =
-        totalPrice * Number(rentalDuration);
+    const safeDuration = Math.max(Number(rentalDuration) || 1, 1);
+    const estimatedRentalPrice = totalPrice * safeDuration;
 
-    // ==============================
-    // GỬI MỘT ĐƠN THUÊ NHIỀU THIẾT BỊ
-    // ==============================
+    // Gửi đơn thuê từ giỏ hàng trên Backend
     const handleCheckout = async () => {
         if (cart.length === 0) {
             alert("Giỏ hàng của bạn đang trống.");
             return;
         }
 
-        if (
-            !Number.isInteger(Number(rentalDuration)) ||
-            Number(rentalDuration) < 1
-        ) {
+        const days = Number(rentalDuration);
+
+        if (!Number.isInteger(days) || days < 1) {
             alert("Thời hạn thuê phải là số nguyên lớn hơn hoặc bằng 1 ngày.");
             return;
         }
 
-        // Kiểm tra thiết bị trong giỏ hàng
-        const invalidItem = cart.find(
-            (item) =>
-                !item.deviceId ||
-                !Number.isInteger(Number(item.quantity)) ||
-                Number(item.quantity) < 1
-        );
-
-        if (invalidItem) {
-            alert("Có thiết bị không hợp lệ trong giỏ hàng. Vui lòng kiểm tra lại.");
-            return;
-        }
-
-        // Kiểm tra số lượng khả dụng ở giỏ hàng
         const unavailableItem = cart.find(
             (item) =>
-                Number(item.quantity) >
-                Number(item.availableQuantity)
+                item.status === "Maintenance" ||
+                item.status === "Inactive" ||
+                Number(item.quantity) > Number(item.availableQuantity)
         );
 
         if (unavailableItem) {
             alert(
-                `Số lượng thiết bị ${unavailableItem.name} vượt quá số lượng hiện có.`
+                `Thiết bị ${unavailableItem.name} hiện không đủ số lượng khả dụng hoặc đang ngừng cho thuê.`
             );
             return;
         }
 
         setLoading(true);
+        setError("");
 
-        try {
-            // Chuyển toàn bộ thiết bị thành danh sách items
-            const rentalData = {
-                items: cart.map((item) => ({
-                    deviceId: item.deviceId,
-                    quantity: Number(item.quantity)
-                })),
-                rentalDuration: Number(rentalDuration),
-                note: ""
-            };
+        const result = await checkoutCart({
+            rentalDuration: days,
+            note
+        });
 
-            // Chỉ gọi API MỘT LẦN để tạo một đơn thuê
-            const response = await api.post(
-                "/rentals",
-                rentalData
-            );
+        setLoading(false);
 
-            if (response.data.success) {
-                // Chỉ xóa giỏ hàng khi tạo đơn thành công
-                cart.forEach((item) => {
-                    removeFromCart(item.deviceId);
-                });
-
-                loadCart();
-
-                alert(
-                    "Gửi đơn thuê thành công! Toàn bộ thiết bị đã được thêm vào một đơn thuê. Bạn có thể theo dõi tại mục Đơn thuê của tôi."
-                );
-
-                navigate("/customer/orders");
-            } else {
-                alert(
-                    response.data.message ||
-                    "Không thể tạo đơn thuê. Vui lòng thử lại."
-                );
-            }
-
-        } catch (error) {
-            console.error("Lỗi tạo đơn thuê:", error);
+        if (result.success) {
+            setCart([]);
+            setRentalDuration(1);
+            setNote("");
 
             alert(
-                error.response?.data?.message ||
-                "Có lỗi xảy ra khi gửi đơn thuê. Vui lòng thử lại."
+                "Gửi đơn thuê thành công! Toàn bộ thiết bị đã được tạo thành một đơn thuê. Bạn có thể theo dõi tại mục Đơn thuê của tôi."
             );
-        } finally {
-            setLoading(false);
+
+            navigate("/customer/orders");
+        } else {
+            setError(result.message);
+            alert(result.message);
         }
     };
 
@@ -185,97 +233,145 @@ function Cart() {
                 <div className="bt-cart-header">
                     <div>
                         <h1>Giỏ hàng của tôi</h1>
-                        <p>Quản lý các thiết bị bạn muốn thuê</p>
+                        <p>Đồng bộ trực tiếp với tài khoản của bạn trên hệ thống</p>
                     </div>
 
-                    <span>{totalQuantity} thiết bị</span>
+                    <div className="bt-cart-header-actions">
+                        <span className="bt-cart-count-badge">
+                            {totalQuantity} thiết bị
+                        </span>
+
+                        {cart.length > 0 && (
+                            <button
+                                type="button"
+                                className="bt-cart-clear"
+                                onClick={handleClearCart}
+                                disabled={loading}
+                            >
+                                Xóa tất cả
+                            </button>
+                        )}
+                    </div>
                 </div>
 
-                {cart.length === 0 ? (
+                {error && (
+                    <div className="bt-cart-error">
+                        {error}
+                    </div>
+                )}
+
+                {fetching ? (
+                    <div className="bt-cart-empty">
+                        <p>Đang tải giỏ hàng...</p>
+                    </div>
+                ) : cart.length === 0 ? (
                     <div className="bt-cart-empty">
                         <div className="bt-cart-empty-icon">🛒</div>
                         <h2>Giỏ hàng đang trống</h2>
-                        <p>Hãy chọn thiết bị bạn muốn thuê.</p>
+                        <p>Hãy chọn thiết bị bạn muốn thuê tại mục Danh sách thiết bị.</p>
+                        <button
+                            type="button"
+                            className="bt-cart-browse"
+                            onClick={() => navigate("/customer/equipment")}
+                        >
+                            Xem danh sách thiết bị
+                        </button>
                     </div>
                 ) : (
                     <>
                         <div className="bt-cart-list">
-                            {cart.map((item) => (
-                                <div
-                                    className="bt-cart-item"
-                                    key={item.deviceId}
-                                >
-                                    <div className="bt-cart-image">
-                                        {item.image ? (
-                                            <img
-                                                src={getImageUrl(item.image)}
-                                                alt={item.name}
-                                            />
-                                        ) : (
-                                            <span>🚜</span>
-                                        )}
-                                    </div>
+                            {cart.map((item) => {
+                                const isBlocked =
+                                    item.status === "Maintenance" ||
+                                    item.status === "Inactive";
+                                const isOverStock =
+                                    Number(item.quantity) > Number(item.availableQuantity);
 
-                                    <div className="bt-cart-info">
-                                        <h3>{item.name}</h3>
-                                        <p>Mã thiết bị: {item.deviceCode}</p>
-
-                                        <strong>
-                                            {formatPrice(item.price)} / ngày
-                                        </strong>
-                                    </div>
-
-                                    <div className="bt-cart-quantity">
-                                        <button
-                                            onClick={() =>
-                                                handleQuantityChange(
-                                                    item.deviceId,
-                                                    item.quantity - 1
-                                                )
-                                            }
-                                            disabled={
-                                                item.quantity <= 1 || loading
-                                            }
-                                        >
-                                            -
-                                        </button>
-
-                                        <span>{item.quantity}</span>
-
-                                        <button
-                                            onClick={() =>
-                                                handleQuantityChange(
-                                                    item.deviceId,
-                                                    item.quantity + 1
-                                                )
-                                            }
-                                            disabled={
-                                                loading ||
-                                                item.quantity >= item.availableQuantity
-                                            }
-                                        >
-                                            +
-                                        </button>
-                                    </div>
-
-                                    <div className="bt-cart-subtotal">
-                                        {formatPrice(
-                                            item.price * item.quantity
-                                        )}
-                                        <small> / ngày</small>
-                                    </div>
-
-                                    <button
-                                        className="bt-cart-remove"
-                                        onClick={() =>
-                                            handleRemove(item.deviceId)
-                                        }
-                                        disabled={loading}
+                                return (
+                                    <div
+                                        className="bt-cart-item"
+                                        key={item.deviceId}
                                     >
-                                        Xóa
-                                    </button>
-                                </div>
-                            ))}
+                                        <div className="bt-cart-image">
+                                            {item.image ? (
+                                                <img
+                                                    src={getImageUrl(item.image)}
+                                                    alt={item.name}
+                                                />
+                                            ) : (
+                                                <span>🚜</span>
+                                            )}
+                                        </div>
+
+                                        <div className="bt-cart-info">
+                                            <h3>{item.name}</h3>
+                                            <p>
+                                                Mã thiết bị: {item.deviceCode} • Khả dụng:{" "}
+                                                <strong>{item.availableQuantity}</strong>
+                                            </p>
+
+                                            <strong>
+                                                {formatPrice(item.price)} / ngày
+                                            </strong>
+
+                                            {(isBlocked || isOverStock) && (
+                                                <div className="bt-cart-warning">
+                                                    {isBlocked
+                                                        ? "Thiết bị hiện không thể cho thuê."
+                                                        : `Vượt quá số lượng khả dụng (còn ${item.availableQuantity}).`}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="bt-cart-quantity">
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    handleQuantityChange(
+                                                        item.deviceId,
+                                                        item.quantity - 1
+                                                    )
+                                                }
+                                                disabled={item.quantity <= 1 || loading}
+                                            >
+                                                -
+                                            </button>
+
+                                            <span>{item.quantity}</span>
+
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    handleQuantityChange(
+                                                        item.deviceId,
+                                                        item.quantity + 1
+                                                    )
+                                                }
+                                                disabled={
+                                                    loading ||
+                                                    item.quantity >= item.availableQuantity
+                                                }
+                                            >
+                                                +
+                                            </button>
+                                        </div>
+
+                                        <div className="bt-cart-subtotal">
+                                            {formatPrice(item.price * item.quantity)}
+                                            <small> / ngày</small>
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            className="bt-cart-remove"
+                                            onClick={() => handleRemove(item.deviceId)}
+                                            disabled={loading}
+                                        >
+                                            Xóa
+                                        </button>
+                                    </div>
+                                );
+                            })}
                         </div>
 
                         <div className="bt-cart-summary">
@@ -307,6 +403,27 @@ function Cart() {
                                 />
                             </div>
 
+                            <div className="bt-cart-note-group">
+                                <label htmlFor="cart-note">Ghi chú đơn thuê:</label>
+                                <textarea
+                                    id="cart-note"
+                                    rows="2"
+                                    placeholder="Nhập yêu cầu giao nhận hoặc ghi chú..."
+                                    value={note}
+                                    onChange={(e) => setNote(e.target.value)}
+                                    disabled={loading}
+                                />
+                            </div>
+
+                            <button
+                                type="button"
+                                className="bt-cart-save-meta"
+                                onClick={handleSaveMeta}
+                                disabled={loading}
+                            >
+                                Lưu số ngày & ghi chú
+                            </button>
+
                             <div>
                                 <span>Tạm tính mỗi ngày:</span>
                                 <strong>{formatPrice(totalPrice)}</strong>
@@ -327,6 +444,7 @@ function Cart() {
                             </p>
 
                             <button
+                                type="button"
                                 className="bt-cart-checkout"
                                 onClick={handleCheckout}
                                 disabled={loading}

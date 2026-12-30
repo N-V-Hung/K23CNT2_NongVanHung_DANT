@@ -11,15 +11,19 @@ import {
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Dashboard from "./pages/Dashboard";
+import Home from "./pages/Home";
 import SearchPage from "./pages/Search";
 import Devices from "./pages/Devices";
 import Categories from "./pages/Categories";
 import UsersPage from "./pages/Users";
 import Rentals from "./pages/Rentals";
 import Maintenance from "./pages/Maintenance";
+import Payments from "./pages/Payments";
+import Notifications from "./pages/Notifications";
 import Cart from "./pages/customer/Cart";
 import Orders from "./pages/customer/Orders.js";
 import CustomerProfile from "./pages/customer/CustomerProfile";
+import CustomerPayments from "./pages/customer/CustomerPayments";
 
 // CUSTOMER
 import CustomerDashboard from "./pages/customer/CustomerDashboard";
@@ -103,6 +107,18 @@ function App() {
         {/* =====================
             ADMIN / MANAGER
         ====================== */}
+
+        {/* TRANG CHỦ QUẢN TRỊ (ADMIN / MANAGER) */}
+        <Route
+          path="/home"
+          element={
+            <ProtectedRoute
+              allowedRoles={["admin", "manager"]}
+            >
+              <Home />
+            </ProtectedRoute>
+          }
+        />
 
         {/* DASHBOARD */}
         <Route
@@ -188,6 +204,30 @@ function App() {
           }
         />
 
+        {/* QUẢN LÝ THANH TOÁN */}
+        <Route
+          path="/payments"
+          element={
+            <ProtectedRoute
+              allowedRoles={["admin", "manager"]}
+            >
+              <Payments />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* THÔNG BÁO (ADMIN / MANAGER) */}
+        <Route
+          path="/notifications"
+          element={
+            <ProtectedRoute
+              allowedRoles={["admin", "manager"]}
+            >
+              <Notifications />
+            </ProtectedRoute>
+          }
+        />
+
         {/* =====================
             CUSTOMER
         ====================== */}
@@ -251,6 +291,26 @@ function App() {
           element={
             <ProtectedRoute allowedRoles={["customer"]}>
               <Orders />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* LỊCH SỬ THANH TOÁN */}
+        <Route
+          path="/customer/payments"
+          element={
+            <ProtectedRoute allowedRoles={["customer"]}>
+              <CustomerPayments />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* THÔNG BÁO (CUSTOMER) */}
+        <Route
+          path="/customer/notifications"
+          element={
+            <ProtectedRoute allowedRoles={["customer"]}>
+              <Notifications />
             </ProtectedRoute>
           }
         />

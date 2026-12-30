@@ -1,10 +1,12 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
     Home,
     Package,
     ShoppingCart,
     ClipboardList,
+    CreditCard,
+    Bell,
     UserRound,
     Headphones,
     Mail,
@@ -13,7 +15,9 @@ import {
     Menu,
     X,
 } from "lucide-react";
+import api from "../services/api";
 import "../styles/customer/Sidebar.css";
+import "../styles/Notifications.css";
 
 function BuildTrackLogoMark() {
     return (
@@ -69,6 +73,32 @@ function BuildTrackLogoMark() {
 export default function CustomerSidebar() {
     const navigate = useNavigate();
     const [mobileOpen, setMobileOpen] = useState(false);
+    const [unreadCount, setUnreadCount] = useState(0);
+
+    useEffect(() => {
+        let active = true;
+
+        const fetchUnread = async () => {
+            try {
+                const token = sessionStorage.getItem("token");
+                if (!token) return;
+                const res = await api.get("/notifications/unread-count");
+                if (active && res.data?.success) {
+                    setUnreadCount(Number(res.data.unreadCount || 0));
+                }
+            } catch {
+                // Bỏ qua lỗi mạng tạm thời
+            }
+        };
+
+        fetchUnread();
+        window.addEventListener("notificationsUpdated", fetchUnread);
+
+        return () => {
+            active = false;
+            window.removeEventListener("notificationsUpdated", fetchUnread);
+        };
+    }, []);
 
     const handleLogout = () => {
         sessionStorage.removeItem("token");
@@ -96,6 +126,17 @@ export default function CustomerSidebar() {
             path: "/customer/orders",
             icon: ClipboardList,
             label: "Đơn thuê của tôi",
+        },
+        {
+            path: "/customer/payments",
+            icon: CreditCard,
+            label: "Lịch sử thanh toán",
+        },
+        {
+            path: "/customer/notifications",
+            icon: Bell,
+            label: "Thông báo",
+            badge: unreadCount,
         },
         {
             path: "/customer/profile",
@@ -192,6 +233,12 @@ export default function CustomerSidebar() {
                                 <span className="customer-sidebar-label">
                                     {item.label}
                                 </span>
+
+                                {item.badge > 0 && (
+                                    <span className="sidebar-unread-badge">
+                                        {item.badge > 99 ? "99+" : item.badge}
+                                    </span>
+                                )}
 
                                 <ChevronRight
                                     size={15}

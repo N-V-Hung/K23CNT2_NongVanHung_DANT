@@ -1,10 +1,20 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
     Package,
     CheckCircle,
     Wrench,
     AlertCircle,
     RefreshCw,
+    Home,
+    Wallet,
+    ShieldCheck,
+    Clock,
+    TrendingUp,
+    CreditCard,
+    ClipboardList,
+    Bell,
+    ArrowRight,
 } from "lucide-react";
 import {
     ResponsiveContainer,
@@ -15,6 +25,8 @@ import {
     Legend,
     BarChart,
     Bar,
+    AreaChart,
+    Area,
     XAxis,
     YAxis,
     CartesianGrid,
@@ -34,75 +46,113 @@ const getArray = (res) => {
     return [];
 };
 
+const formatCurrency = (value) => {
+    return Number(value || 0).toLocaleString("vi-VN") + " VNĐ";
+};
+
+const formatShortCurrency = (value) => {
+    const num = Number(value || 0);
+    if (num >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(1)} tỷ`;
+    if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)} tr`;
+    if (num >= 1_000) return `${(num / 1_000).toFixed(0)}k`;
+    return `${num}`;
+};
+
 const getStatus = (device) => {
     const status = String(device.status || "").toLowerCase();
 
     if (status === "available") return "Available";
     if (status === "rented") return "Rented";
     if (status === "maintenance") return "Maintenance";
-    if (status === "unavailable") return "Unavailable";
+    if (status === "inactive" || status === "unavailable") return "Inactive";
 
-    return device.status || "Unavailable";
+    return device.status || "Inactive";
 };
 
-const getQuantity = (device) => {
-    return Number(device.quantity || 0);
-};
-
-const getDeviceName = (device) => {
-    return device.name || device.deviceName || "Chưa có tên";
-};
+const getQuantity = (device) => Number(device.quantity || 0);
+const getDeviceName = (device) => device.name || device.deviceName || "Chưa có tên";
 
 const getCategoryId = (device) => {
     const category = device.category || device.categoryId;
-
     if (category && typeof category === "object") {
         return category._id || category.id;
     }
-
     return category;
 };
 
 const getCategoryName = (device, categories) => {
     const category = device.category || device.categoryId;
-
     if (category && typeof category === "object") {
         return category.name || category.categoryName || "Khác";
     }
-
     const categoryId = getCategoryId(device);
-
     const found = categories.find(
         (item) => String(item._id || item.id) === String(categoryId)
     );
-
     return found?.name || found?.categoryName || "Khác";
 };
 
 function Dashboard() {
     const [devices, setDevices] = useState([]);
     const [categories, setCategories] = useState([]);
+    const [statsData, setStatsData] = useState({
+        overview: {
+            totalMaintenanceCost: 0,
+            totalRentalValue: 0,
+            totalRentals: 0,
+            totalMaintenances: 0,
+        },
+        revenue: {
+            depositPaid: 0,
+            rentalFeePaid: 0,
+            extensionFeePaid: 0,
+            penaltyPaid: 0,
+            refundedTotal: 0,
+            pendingTotal: 0,
+            netRevenue: 0,
+            estimatedProfit: 0,
+            totalTransactions: 0,
+        },
+        revenueByMonth: [],
+        rentalsByMonth: [],
+    });
+
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+
+    let currentUser = {};
+    try {
+        currentUser = JSON.parse(sessionStorage.getItem("user") || "{}");
+    } catch {
+        currentUser = {};
+    }
+    const role = String(currentUser.role || "").toLowerCase();
+    const isManager = role === "manager";
 
     const fetchDashboardData = async () => {
         try {
             setLoading(true);
             setError("");
 
-            const token = sessionStorage.getItem("token");
-
-            const headers = token
-                ? { Authorization: `Bearer ${token}` }
-                : {};
-
-            const [deviceResponse, categoryResponse] = await Promise.all([
-                api.get("/devices", { headers }),
-                api.get("/categories", { headers }),
-            ]);
+            const [deviceResponse, categoryResponse, statisticsResponse] =
+                await Promise.all([
+                    api.get("/devices"),
+                    api.get("/categories"),
+                    api.get("/statistics"),
+                ]);
 
             setDevices(getArray(deviceResponse));
             setCategories(getArray(categoryResponse));
+
+            if (statisticsResponse.data?.success && statisticsResponse.data?.data) {
+                const payload = statisticsResponse.data.data;
+                setStatsData({
+                    overview: payload.overview || {},
+                    revenue: payload.revenue || {},
+                    revenueByMonth: payload.revenueByMonth || [],
+                    rentalsByMonth: payload.rentalsByMonth || [],
+                });
+            }
         } catch (err) {
             console.error("Lỗi tải dữ liệu tổng quan:", err);
 
@@ -120,72 +170,72 @@ function Dashboard() {
     }, []);
 
     const statistics = useMemo(() => {
-        const totalQuantity = devices.reduce(
-            (sum, device) => sum + getQuantity(device),
-            0
-        );
-
+        const totalQuantity = devices.reduce((sum, d) => sum + getQuantity(d), 0);
         const available = devices
-            .filter((device) => getStatus(device) === "Available")
-            .reduce((sum, device) => sum + getQuantity(device), 0);
-
+            .filter((d) => getStatus(d) === "Available")
+            .reduce((sum, d) => sum + getQuantity(d), 0);
         const rented = devices
-            .filter((device) => getStatus(device) === "Rented")
-            .reduce((sum, device) => sum + getQuantity(device), 0);
-
+            .filter((d) => getStatus(d) === "Rented")
+            .reduce((sum, d) => sum + getQuantity(d), 0);
         const maintenance = devices
-            .filter((device) => getStatus(device) === "Maintenance")
-            .reduce((sum, device) => sum + getQuantity(device), 0);
+            .filter((d) => getStatus(d) === "Maintenance")
+            .reduce((sum, d) => sum + getQuantity(d), 0);
+        const inactive = devices
+            .filter((d) => getStatus(d) === "Inactive")
+            .reduce((sum, d) => sum + getQuantity(d), 0);
 
-        const unavailable = devices
-            .filter((device) => getStatus(device) === "Unavailable")
-            .reduce((sum, device) => sum + getQuantity(device), 0);
-
-        return {
-            total: totalQuantity,
-            available,
-            rented,
-            maintenance,
-            unavailable,
-        };
+        return { total: totalQuantity, available, rented, maintenance, inactive };
     }, [devices]);
 
     const statusData = useMemo(() => {
         return [
-            {
-                name: "Có sẵn",
-                value: statistics.available,
-            },
-            {
-                name: "Đang cho thuê",
-                value: statistics.rented,
-            },
-            {
-                name: "Đang bảo trì",
-                value: statistics.maintenance,
-            },
-            {
-                name: "Không khả dụng",
-                value: statistics.unavailable,
-            },
+            { name: "Có sẵn", value: statistics.available },
+            { name: "Đang cho thuê", value: statistics.rented },
+            { name: "Đang bảo trì", value: statistics.maintenance },
+            { name: "Ngừng hoạt động", value: statistics.inactive },
         ].filter((item) => item.value > 0);
     }, [statistics]);
 
     const categoryData = useMemo(() => {
         const result = {};
-
         devices.forEach((device) => {
             const categoryName = getCategoryName(device, categories);
-
-            result[categoryName] =
-                (result[categoryName] || 0) + getQuantity(device);
+            result[categoryName] = (result[categoryName] || 0) + getQuantity(device);
         });
-
-        return Object.entries(result).map(([name, quantity]) => ({
-            name,
-            quantity,
-        }));
+        return Object.entries(result).map(([name, quantity]) => ({ name, quantity }));
     }, [devices, categories]);
+
+    // Kết hợp doanh thu thực thu (Payments) & giá trị đơn thuê theo tháng
+    const monthlyChartData = useMemo(() => {
+        const map = {};
+
+        for (const row of statsData.rentalsByMonth || []) {
+            if (!row?._id?.year || !row?._id?.month) continue;
+            const key = `${row._id.year}-${String(row._id.month).padStart(2, "0")}`;
+            map[key] = {
+                key,
+                label: `T${row._id.month}/${row._id.year}`,
+                rentalValue: Number(row.totalValue || 0),
+                revenue: 0,
+            };
+        }
+
+        for (const row of statsData.revenueByMonth || []) {
+            if (!row?._id?.year || !row?._id?.month) continue;
+            const key = `${row._id.year}-${String(row._id.month).padStart(2, "0")}`;
+            if (!map[key]) {
+                map[key] = {
+                    key,
+                    label: `T${row._id.month}/${row._id.year}`,
+                    rentalValue: 0,
+                    revenue: 0,
+                };
+            }
+            map[key].revenue = Number(row.revenue || 0);
+        }
+
+        return Object.values(map).sort((a, b) => a.key.localeCompare(b.key));
+    }, [statsData.revenueByMonth, statsData.rentalsByMonth]);
 
     const topDevices = useMemo(() => {
         return [...devices]
@@ -201,8 +251,8 @@ function Dashboard() {
                 return "Đang cho thuê";
             case "Maintenance":
                 return "Đang bảo trì";
-            case "Unavailable":
-                return "Không khả dụng";
+            case "Inactive":
+                return "Ngừng hoạt động";
             default:
                 return status || "Chưa xác định";
         }
@@ -216,14 +266,46 @@ function Dashboard() {
                 return "rented";
             case "Maintenance":
                 return "maintenance";
-            case "Unavailable":
-                return "unavailable";
             default:
                 return "unavailable";
         }
     };
 
-    const cards = [
+    const rev = statsData.revenue || {};
+    const ov = statsData.overview || {};
+
+    const revenueCards = [
+        {
+            title: "Doanh thu thực thu",
+            value: formatCurrency(rev.netRevenue),
+            sub: `Thuê: ${formatShortCurrency(rev.rentalFeePaid)} • Gia hạn: ${formatShortCurrency(rev.extensionFeePaid)}`,
+            icon: Wallet,
+            className: "revenue",
+        },
+        {
+            title: "Tiền cọc đang giữ",
+            value: formatCurrency(rev.depositPaid),
+            sub: `Đã hoàn: ${formatCurrency(rev.refundedTotal)}`,
+            icon: ShieldCheck,
+            className: "deposit",
+        },
+        {
+            title: "Chờ thanh toán",
+            value: formatCurrency(rev.pendingTotal),
+            sub: `${rev.totalTransactions || 0} giao dịch ghi nhận`,
+            icon: Clock,
+            className: "pending-pay",
+        },
+        {
+            title: "Lợi nhuận ước tính",
+            value: formatCurrency(rev.estimatedProfit),
+            sub: `Chi phí bảo trì: ${formatCurrency(ov.totalMaintenanceCost)}`,
+            icon: TrendingUp,
+            className: "profit",
+        },
+    ];
+
+    const deviceCards = [
         {
             title: "Tổng thiết bị",
             value: statistics.total,
@@ -250,6 +332,19 @@ function Dashboard() {
         },
     ];
 
+    const quickLinks = [
+        { label: "Trang chủ", to: "/home", icon: Home, accent: "blue" },
+        { label: "Quản lý thiết bị", to: "/devices", icon: Package, accent: "indigo" },
+        { label: "Quản lý thanh toán", to: "/payments", icon: CreditCard, accent: "green" },
+        ...(isManager
+            ? [
+                { label: "Đơn thuê", to: "/rentals", icon: ClipboardList, accent: "amber" },
+                { label: "Bảo trì", to: "/maintenance", icon: Wrench, accent: "red" },
+            ]
+            : []),
+        { label: "Thông báo", to: "/notifications", icon: Bell, accent: "purple" },
+    ];
+
     return (
         <div className="dashboard-layout">
             <Sidebar />
@@ -259,18 +354,43 @@ function Dashboard() {
                     <div>
                         <h1>Tổng quan</h1>
                         <p>
-                            Tổng hợp tình hình quản lý thiết bị và hoạt động của BuildTrack.
+                            Tổng hợp doanh thu, giao dịch thanh toán và tình hình thiết bị BuildTrack.
                         </p>
                     </div>
 
-                    <button
-                        className="overview-refresh"
-                        onClick={fetchDashboardData}
-                        disabled={loading}
-                    >
-                        <RefreshCw size={18} />
-                        <span>Làm mới</span>
-                    </button>
+                    <div className="overview-header-actions">
+                        <Link to="/home" className="overview-home-link">
+                            <Home size={17} />
+                            <span>Trang chủ</span>
+                        </Link>
+
+                        <button
+                            className="overview-refresh"
+                            onClick={fetchDashboardData}
+                            disabled={loading}
+                        >
+                            <RefreshCw size={17} />
+                            <span>Làm mới</span>
+                        </button>
+                    </div>
+                </div>
+
+                {/* LỐI TẮT NHANH */}
+                <div className="overview-quick-links">
+                    {quickLinks.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                            <Link
+                                key={item.to}
+                                to={item.to}
+                                className={`overview-quick-link ${item.accent}`}
+                            >
+                                <Icon size={16} />
+                                <span>{item.label}</span>
+                                <ArrowRight size={14} className="quick-arrow" />
+                            </Link>
+                        );
+                    })}
                 </div>
 
                 {error && (
@@ -284,11 +404,15 @@ function Dashboard() {
                     <div className="overview-loading">Đang tải dữ liệu...</div>
                 ) : (
                     <>
-                        {/* THẺ THỐNG KÊ */}
-                        <div className="overview-stat-cards">
-                            {cards.map((card, index) => {
-                                const Icon = card.icon;
+                        {/* HÀNG 1: DOANH THU & TÀI CHÍNH */}
+                        <div className="overview-section-label">
+                            <span>Doanh thu & Thanh toán</span>
+                            <Link to="/payments">Xem chi tiết thanh toán →</Link>
+                        </div>
 
+                        <div className="overview-stat-cards overview-revenue-cards">
+                            {revenueCards.map((card, index) => {
+                                const Icon = card.icon;
                                 return (
                                     <div
                                         className={`overview-stat-card ${card.className}`}
@@ -298,7 +422,105 @@ function Dashboard() {
                                             <span className="overview-stat-title">
                                                 {card.title}
                                             </span>
+                                            <h2 className="overview-money-value">
+                                                {card.value}
+                                            </h2>
+                                            <small className="overview-stat-sub">
+                                                {card.sub}
+                                            </small>
+                                        </div>
 
+                                        <div className="overview-stat-icon">
+                                            <Icon size={24} />
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        {/* BIỂU ĐỒ DOANH THU THEO THÁNG */}
+                        <section className="overview-panel overview-revenue-chart-panel">
+                            <div className="overview-panel-header">
+                                <div>
+                                    <h3>Doanh thu theo tháng</h3>
+                                    <span>So sánh giá trị đơn thuê và doanh thu đã thu (VNĐ)</span>
+                                </div>
+                                <span className="overview-total-pill">
+                                    Tổng giá trị đã giao/trả: {formatCurrency(ov.totalRentalValue)}
+                                </span>
+                            </div>
+
+                            {monthlyChartData.length === 0 ? (
+                                <div className="overview-empty">
+                                    Chưa có dữ liệu doanh thu theo tháng.
+                                </div>
+                            ) : (
+                                <div className="overview-chart">
+                                    <ResponsiveContainer width="100%" height={290}>
+                                        <AreaChart
+                                            data={monthlyChartData}
+                                            margin={{ top: 12, right: 20, left: 6, bottom: 8 }}
+                                        >
+                                            <defs>
+                                                <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
+                                                    <stop offset="5%" stopColor="#16a34a" stopOpacity={0.28} />
+                                                    <stop offset="95%" stopColor="#16a34a" stopOpacity={0.02} />
+                                                </linearGradient>
+                                                <linearGradient id="rentGrad" x1="0" y1="0" x2="0" y2="1">
+                                                    <stop offset="5%" stopColor="#2563eb" stopOpacity={0.22} />
+                                                    <stop offset="95%" stopColor="#2563eb" stopOpacity={0.02} />
+                                                </linearGradient>
+                                            </defs>
+                                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                                            <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                                            <YAxis tickFormatter={formatShortCurrency} tick={{ fontSize: 12 }} />
+                                            <Tooltip
+                                                formatter={(value, name) => [
+                                                    formatCurrency(value),
+                                                    name,
+                                                ]}
+                                            />
+                                            <Legend />
+                                            <Area
+                                                type="monotone"
+                                                dataKey="rentalValue"
+                                                name="Giá trị đơn thuê"
+                                                stroke="#2563eb"
+                                                strokeWidth={2}
+                                                fill="url(#rentGrad)"
+                                            />
+                                            <Area
+                                                type="monotone"
+                                                dataKey="revenue"
+                                                name="Doanh thu thực thu"
+                                                stroke="#16a34a"
+                                                strokeWidth={2.5}
+                                                fill="url(#revGrad)"
+                                            />
+                                        </AreaChart>
+                                    </ResponsiveContainer>
+                                </div>
+                            )}
+                        </section>
+
+                        {/* HÀNG 2: THỐNG KÊ THIẾT BỊ */}
+                        <div className="overview-section-label">
+                            <span>Tình hình thiết bị</span>
+                            <Link to="/devices">Quản lý thiết bị →</Link>
+                        </div>
+
+                        <div className="overview-stat-cards">
+                            {deviceCards.map((card, index) => {
+                                const Icon = card.icon;
+                                return (
+                                    <div
+                                        className={`overview-stat-card ${card.className}`}
+                                        key={index}
+                                    >
+                                        <div className="overview-stat-content">
+                                            <span className="overview-stat-title">
+                                                {card.title}
+                                            </span>
                                             <h2>{card.value.toLocaleString("vi-VN")}</h2>
                                         </div>
 
@@ -310,7 +532,7 @@ function Dashboard() {
                             })}
                         </div>
 
-                        {/* BIỂU ĐỒ */}
+                        {/* BIỂU ĐỒ THIẾT BỊ */}
                         <div className="overview-chart-grid">
                             <section className="overview-panel">
                                 <div className="overview-panel-header">
@@ -378,16 +600,9 @@ function Dashboard() {
                                                 }}
                                             >
                                                 <CartesianGrid strokeDasharray="3 3" />
-
-                                                <XAxis
-                                                    dataKey="name"
-                                                    tick={{ fontSize: 12 }}
-                                                />
-
+                                                <XAxis dataKey="name" tick={{ fontSize: 12 }} />
                                                 <YAxis />
-
                                                 <Tooltip />
-
                                                 <Bar
                                                     dataKey="quantity"
                                                     name="Số lượng"
@@ -434,19 +649,15 @@ function Dashboard() {
                                                 return (
                                                     <tr key={device._id || device.id || index}>
                                                         <td>{index + 1}</td>
-
                                                         <td className="overview-device-name">
                                                             {getDeviceName(device)}
                                                         </td>
-
                                                         <td>
                                                             {getCategoryName(device, categories)}
                                                         </td>
-
                                                         <td>
                                                             {getQuantity(device).toLocaleString("vi-VN")}
                                                         </td>
-
                                                         <td>
                                                             <span
                                                                 className={`overview-status ${getStatusClass(
@@ -468,18 +679,18 @@ function Dashboard() {
                         {/* TÓM TẮT */}
                         <div className="overview-summary">
                             <div className="overview-summary-item">
+                                <span>Tổng số đơn thuê</span>
+                                <strong>{ov.totalRentals || 0}</strong>
+                            </div>
+
+                            <div className="overview-summary-item">
                                 <span>Tổng số danh mục</span>
                                 <strong>{categories.length}</strong>
                             </div>
 
                             <div className="overview-summary-item">
-                                <span>Không khả dụng</span>
-                                <strong>{statistics.unavailable}</strong>
-                            </div>
-
-                            <div className="overview-summary-item">
-                                <span>Tổng số loại thiết bị</span>
-                                <strong>{devices.length}</strong>
+                                <span>Tổng số phiếu bảo trì</span>
+                                <strong>{ov.totalMaintenances || 0}</strong>
                             </div>
                         </div>
                     </>
